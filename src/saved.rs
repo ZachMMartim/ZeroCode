@@ -18,6 +18,36 @@ fn linked(meta: &fs::Metadata) -> bool {
     meta.is_symlink()
 }
 
+#[cfg(any(unix, test))]
+enum UnixEntry {
+    Home,
+    StateDirectory,
+    DatabaseFile,
+}
+
+#[cfg(any(unix, test))]
+impl UnixEntry {
+    fn allowed(&self, user: u32, owner: u32, mode: u32) -> bool {
+        owner == user
+            && match self {
+                Self::Home => mode & 0o022 == 0,
+                Self::StateDirectory => mode & 0o077 == 0,
+                // The private parent protects files created with SQLite's default mode.
+                Self::DatabaseFile => true,
+            }
+    }
+
+    #[cfg(unix)]
+    fn check(&self, meta: &fs::Metadata) -> io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        if self.allowed(rustix::process::geteuid().as_raw(), meta.uid(), meta.mode()) {
+            Ok(())
+        } else {
+            Err(io::ErrorKind::PermissionDenied.into())
+        }
+    }
+}
+
 fn database_path(create: bool) -> io::Result<PathBuf> {
     let (variable, folder) = if cfg!(windows) {
         ("LOCALAPPDATA", "ZeroCode")
@@ -30,6 +60,8 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
         return Err(denied.into());
     }
     let root = root.canonicalize()?;
+    #[cfg(unix)]
+    UnixEntry::Home.check(&root.metadata()?)?;
     let dir = root.join(folder);
     for parent in root.ancestors() {
         if parent.join(".git").try_exists()? {
@@ -55,12 +87,7 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
         return Err(denied.into());
     }
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if meta.mode() & 0o077 != 0 || meta.uid() != root.metadata()?.uid() {
-            return Err(denied.into());
-        }
-    }
+    UnixEntry::StateDirectory.check(&meta)?;
     for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
         let path = dir.join(name);
         match path.symlink_metadata() {
@@ -69,6 +96,8 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
             Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 => {
                 return Err(denied.into());
             }
+            #[cfg(unix)]
+            Ok(meta) => UnixEntry::DatabaseFile.check(&meta)?,
             #[cfg(windows)]
             Ok(_) => {
                 use std::os::windows::fs::OpenOptionsExt;
@@ -194,4 +223,22 @@ fn render(mut out: impl io::Write, id: RunId, history: &History) -> io::Result<(
         }
     }
     writeln!(out, "\nRead-only. No automatic retry.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UnixEntry::{DatabaseFile, Home, StateDirectory};
+
+    #[test]
+    fn unix_storage_requires_the_effective_user_even_when_owners_match_each_other() {
+        for entry in [Home, StateDirectory, DatabaseFile] {
+            assert!(!entry.allowed(501, 502, 0o700));
+            assert!(entry.allowed(501, 501, 0o700));
+        }
+        assert!(Home.allowed(501, 501, 0o755));
+        assert!(!Home.allowed(501, 501, 0o775));
+        assert!(!Home.allowed(501, 501, 0o757));
+        assert!(!StateDirectory.allowed(501, 501, 0o750));
+        assert!(DatabaseFile.allowed(501, 501, 0o644));
+    }
 }
