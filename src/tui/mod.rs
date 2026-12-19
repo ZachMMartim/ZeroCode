@@ -2,6 +2,7 @@
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::io::{self, IsTerminal, Write};
 
+mod composer;
 mod view;
 
 #[cfg(test)]
@@ -80,6 +81,8 @@ struct Workspace {
     agent: usize,
     inspecting: bool,
     help: bool,
+    composer: Option<composer::Mode>,
+    drafts: [composer::Draft; THREADS.len()],
 }
 
 impl Workspace {
@@ -92,12 +95,20 @@ impl Workspace {
 
     /// Return false only for a deliberate exit. Resize never changes selection.
     fn handle(&mut self, key: KeyEvent) -> bool {
+        if key.kind == KeyEventKind::Press
+            && key.code == KeyCode::Char('c')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+        {
+            return false;
+        }
+        if let Some(mode) = self.composer {
+            self.composer = self.drafts[self.thread].handle(mode, key);
+            return true;
+        }
         if key.kind != KeyEventKind::Press {
             return true;
         }
-        if key.code == KeyCode::Char('q')
-            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-        {
+        if key.code == KeyCode::Char('q') {
             return false;
         }
         if self.help {
@@ -107,6 +118,11 @@ impl Workspace {
             return true;
         }
 
+        if key.code == KeyCode::Char('n') {
+            self.drafts[self.thread].open(self.agent);
+            self.composer = Some(composer::Mode::Edit);
+            return true;
+        }
         let selected = match self.pane {
             Pane::Threads => &mut self.thread,
             Pane::Agents => &mut self.agent,

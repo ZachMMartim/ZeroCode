@@ -1,4 +1,4 @@
-use super::{Pane, Workspace};
+use super::{AGENTS, Pane, THREADS, Workspace, composer::Mode};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
@@ -6,12 +6,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) fn render(frame: &mut Frame, state: &Workspace, color: bool) {
     let area = frame.area();
     if area.width < 40 || area.height < 10 {
         frame.render_widget(
-            Paragraph::new("q Quit\nOffline demo\nResize to 40x10"),
+            Paragraph::new("Ctrl+C Quit\nOffline demo\nResize to 40x10"),
             area,
         );
         return;
@@ -40,19 +41,25 @@ pub(super) fn render(frame: &mut Frame, state: &Workspace, color: bool) {
     );
 
     let wide = body.width >= 94 && body.height >= 11;
-    let keys = if state.help {
+    let keys: Line = if let Some(mode) = state.composer {
+        compose(frame, body, state, mode, accent);
+        match mode {
+            Mode::Edit => "Tab Agent  Enter Preview  Esc Back".into(),
+            Mode::Preview => "Enter Edit    Esc Back    Ctrl+C Quit".into(),
+        }
+    } else if state.help {
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from("Keyboard shortcuts").style(accent),
                 "Tab         Threads / agents".into(),
                 "Up / Down   Select previous / next".into(),
                 "Enter       Inspect selection".into(),
-                "Esc         Back".into(),
+                "n           New task or resume draft".into(),
                 "q / Ctrl+C  Quit demo".into(),
             ]),
             body,
         );
-        "Esc  Back    ?  Close help    q  Quit"
+        "Esc  Back    ?  Close help    q  Quit".into()
     } else {
         if wide {
             let [rail, content] =
@@ -76,19 +83,73 @@ pub(super) fn render(frame: &mut Frame, state: &Workspace, color: bool) {
             list(frame, body, state, state.pane, accent);
         }
 
-        match (state.inspecting, footer.width >= 70) {
-            (true, true) => "Esc  Back    Up/Down  Browse    Tab  Switch    ?  Help    q  Quit",
-            (true, false) => "Esc Back   Up/Down   ? Help   q Quit",
-            (false, true) => {
-                "Tab  Switch    Up/Down  Select    Enter  Inspect    ?  Help    q  Quit"
-            }
-            (false, false) => "Tab Pane  Up/Down  Enter View  ?  q",
+        let action = if state.drafts[state.thread].title.is_empty() {
+            "n New"
+        } else {
+            "n Draft"
+        };
+        let navigation = if state.inspecting {
+            "Esc Back"
+        } else {
+            "Enter View"
+        };
+        if footer.width >= 70 {
+            format!("Tab Switch  Up/Down Select  {navigation}  {action}  ? Help  q Quit").into()
+        } else {
+            format!("Tab  Up/Down  {navigation}  {action}  ? q").into()
         }
     };
     frame.render_widget(
         Paragraph::new(keys).block(Block::new().borders(Borders::TOP)),
         footer,
     );
+}
+
+fn compose(frame: &mut Frame, area: Rect, state: &Workspace, mode: Mode, accent: Style) {
+    let draft = &state.drafts[state.thread];
+    let editing = mode == Mode::Edit;
+    let heading = if editing { "New task" } else { "Task preview" };
+    let hint = if editing {
+        draft
+            .warning
+            .unwrap_or("Ctrl+U Clear   Quit discards drafts.")
+    } else {
+        "Nothing sent. Quit discards drafts."
+    };
+    let thread = THREADS[state.thread].name;
+    let recipient = &AGENTS[draft.recipient];
+    let [title, input, status] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Length(2),
+        Constraint::Min(1),
+    ])
+    .areas(area);
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(format!("{heading}   /   {thread}")).style(accent),
+            format!("To  {}   /   {}", recipient.name, recipient.status).into(),
+        ]),
+        title,
+    );
+
+    // Break at a grapheme boundary even for a title with no spaces.
+    let mut rows = vec![Line::from("| ")];
+    let mut column = 2;
+    for glyph in draft.title.graphemes(true) {
+        let span = Span::raw(glyph);
+        let width = span.width() as u16;
+        if column + width >= input.width {
+            rows.push(Line::from("| "));
+            column = 2;
+        }
+        rows.last_mut().unwrap().push_span(span);
+        column += width;
+    }
+    if editing {
+        frame.set_cursor_position((input.x + column, input.y + rows.len() as u16 - 1));
+    }
+    frame.render_widget(Paragraph::new(rows), input);
+    frame.render_widget(Paragraph::new(hint), status);
 }
 
 fn list(frame: &mut Frame, area: Rect, state: &Workspace, pane: Pane, accent: Style) {
@@ -121,7 +182,7 @@ fn details(frame: &mut Frame, area: Rect, state: &Workspace, accent: Style) {
         lines.extend([
             Line::default(),
             Line::from("In this demo").bold(),
-            "Browse only. No agents are running.".into(),
+            "No agents are running.".into(),
         ]);
     }
     frame.render_widget(Paragraph::new(lines), area);

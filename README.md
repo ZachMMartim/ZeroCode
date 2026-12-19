@@ -4,7 +4,7 @@ A local-first workspace for coordinating coding agents across providers. Built i
 
 Imagine giving Claude Code a task, letting it delegate the implementation to Codex and asking Gemini to check an edge case. The agents can share a question, a scoped handoff or a diff without making you copy conversations between terminals. You decide which code leaves your machine and which edits land.
 
-**In development.** Try the [offline terminal workspace](#try-the-offline-demo) to browse sample threads and agents, or run a static code review example. Task composition, live providers and a T3 Code-inspired desktop client are on the [roadmap](ROADMAP.md).
+Try the [offline terminal workspace](#try-the-offline-demo) to browse sample threads, choose an agent, and draft a task. The [roadmap](ROADMAP.md) covers simulated handoffs, live providers, and a desktop client inspired by T3 Code.
 
 ## Inside the planned terminal workspace
 
@@ -39,7 +39,19 @@ Install [stable Rust and Cargo](https://rustup.rs/) and a C compiler for bundled
 cargo run --locked --quiet -- tui --demo
 ```
 
-Press **Down** then **Enter** to inspect the interrupted changelog task. **Esc** returns to the selected row. **Tab** switches between threads and agents. Use **?** for help and **q** or **Ctrl+C** to quit. This demo is read-only and never launches a provider. Use at least 40 columns and 10 rows. Redirected input or output and `TERM=dumb` produce a plain summary instead.
+Use a terminal with at least 40 columns and 10 rows. If you redirect input or output or set `TERM=dumb`, the demo prints a plain summary.
+
+To preview a task in the Validation thread, follow these steps.
+
+1. Press `n` to start a draft.
+2. Press `Tab` to choose Codex.
+3. Type `Reject blank titles`. Use `Backspace` to delete the last character or `Ctrl+U` to clear the draft.
+4. Press `Enter` to preview the task and its recipient. The demo never sends the task or starts a provider.
+5. Press `Enter` to edit the draft or `Esc` to return to the workspace.
+
+Each thread keeps one draft until you quit. Press `n` to resume it. A draft fits up to 64 terminal columns and 256 bytes of UTF-8 text.
+
+While you browse, use `Tab` to switch between threads and agents. Use the arrow keys to select a row. Press `Enter` to inspect it, `?` for help, or `q` to quit. While you type, the composer treats these letter and punctuation shortcuts as text. Press `Ctrl+C` to quit from any screen.
 
 For a noninteractive review example, run any of these commands.
 

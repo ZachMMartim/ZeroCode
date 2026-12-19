@@ -958,6 +958,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror",
+ "unicode-segmentation",
 ]
 
 [[package]]
