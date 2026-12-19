@@ -1,6 +1,6 @@
 use tempfile::tempdir;
 use zerocode::{
-    ledger::{Claim, DispatchState, Ledger, RunStore, StoreError},
+    ledger::{Claim, DispatchState, Ledger, ReviewReservation, RunStore, StoreError},
     workflow::{Event::*, Revision, State, Verdict::*},
 };
 
@@ -34,6 +34,14 @@ fn reopen_each_step_without_repeating_or_approving_the_review() {
             let history = reader.history(run).unwrap();
             assert_eq!(history.revision(), revision + 1);
             assert_eq!(history.events(), &steps[..=index]);
+            assert_eq!(
+                history.reviewer(),
+                match index {
+                    0 => None,
+                    1 => Some(ReviewReservation::NeedsReconciliation),
+                    _ => Some(ReviewReservation::Reported),
+                }
+            );
             assert_eq!(
                 reader.writer_state(run),
                 Ok(DispatchState::ProposalRecorded)

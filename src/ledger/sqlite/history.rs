@@ -2,19 +2,20 @@ use super::*;
 use crate::workflow::{Revision, Verdict};
 
 pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
-    let (revision, writer): (i64, Option<i64>) = db.query_row(
-        "SELECT runs.revision, attempts.id FROM runs
-         LEFT JOIN attempts ON attempts.run_id = runs.id AND attempts.role = 'writer'
+    let (revision, writer, reviewer): (i64, Option<i64>, Option<i64>) = db.query_row(
+        "SELECT runs.revision, w.id, r.id FROM runs
+         LEFT JOIN attempts w ON w.run_id = runs.id AND w.role = 'writer'
+         LEFT JOIN attempts r ON r.run_id = runs.id AND r.role = 'reviewer'
          WHERE runs.id = ?1",
         [run.0],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let sql = match version {
         1 => {
             "SELECT sequence, attempt_id, kind, NULL FROM events WHERE run_id = ?1 ORDER BY sequence"
         }
-        2 => {
+        2 | 3 => {
             "SELECT sequence, attempt_id, kind, patch_revision FROM events WHERE run_id = ?1 ORDER BY sequence"
         }
         _ => return Err(StoreError::Storage),
@@ -40,12 +41,17 @@ pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
             history.state = Some(State::Writing);
             continue;
         }
-        if attempt.is_some() {
+        if kind == "review_reserved" {
+            if reviewer.is_none() || reviewer != attempt {
+                return Err(StoreError::Storage);
+            }
+            history.reviewer_reserved = true;
+        } else if attempt.is_some() {
             return Err(StoreError::Storage);
         }
         let event = match (kind.as_str(), patch) {
             ("proposed", Some(id)) => Event::Proposed(id),
-            ("transfer_allowed", Some(id)) => Event::TransferAllowed(id),
+            ("transfer_allowed" | "review_reserved", Some(id)) => Event::TransferAllowed(id),
             ("changes_requested", Some(id)) => Event::Reported(id, Verdict::ChangesRequested),
             ("no_findings", Some(id)) => Event::Reported(id, Verdict::NoFindings),
             ("cancel", None) => Event::Cancel,
@@ -53,7 +59,10 @@ pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
         };
         history.advance(event).map_err(|_| StoreError::Storage)?;
     }
-    if revision != history.revision() || writer.is_some() != history.state.is_some() {
+    if reviewer.is_some() != history.reviewer_reserved
+        || revision != history.revision()
+        || writer.is_some() != history.state.is_some()
+    {
         return Err(StoreError::Storage);
     }
     Ok(history)
@@ -73,7 +82,7 @@ pub(super) fn append(
     history.advance(event)?;
     let (kind, patch) = match event {
         Event::Proposed(id) => ("proposed", Some(id.0.to_be_bytes())),
-        Event::TransferAllowed(id) => ("transfer_allowed", Some(id.0.to_be_bytes())),
+        Event::TransferAllowed(id) => ("review_reserved", Some(id.0.to_be_bytes())),
         Event::Reported(id, Verdict::ChangesRequested) => {
             ("changes_requested", Some(id.0.to_be_bytes()))
         }
@@ -87,9 +96,19 @@ pub(super) fn append(
     if changed != 1 {
         return Err(StoreError::StaleRevision);
     }
+    let attempt = if matches!(event, Event::TransferAllowed(_)) {
+        tx.execute(
+            "INSERT INTO attempts(run_id, role, reserved_turns) VALUES (?1, 'reviewer', 1)",
+            [run.0],
+        )?;
+        Some(tx.last_insert_rowid())
+    } else {
+        None
+    };
     tx.execute(
-        "INSERT INTO events(run_id, sequence, kind, patch_revision) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![run.0, history.revision(), kind, patch],
+        "INSERT INTO events(run_id, sequence, kind, patch_revision, attempt_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![run.0, history.revision(), kind, patch, attempt],
     )?;
     tx.commit()?;
     Ok(())

@@ -63,12 +63,15 @@ impl Ledger {
                 }
                 tx.execute_batch(include_str!("../../migrations/001_dispatch.sql"))?;
             }
-            (1 | 2, 0x5A434F44) => (),
-            (0..=2, _) => return Err(OpenError::WrongDatabase),
+            (1..=3, 0x5A434F44) => (),
+            (0..=3, _) => return Err(OpenError::WrongDatabase),
             _ => return Err(OpenError::UnsupportedVersion(version)),
         }
         if initialize && version < 2 {
             tx.execute_batch(include_str!("../../migrations/002_history.sql"))?;
+        }
+        if initialize && version < 3 {
+            tx.execute_batch(include_str!("../../migrations/003_review.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db))
