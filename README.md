@@ -8,7 +8,7 @@ The name pairs my gamertag, Zero, with a running joke about how many lines a dev
 
 ## Try the review
 
-With [stable Rust and Cargo](https://rustup.rs/) installed, run these commands from the repository root. The first build downloads the locked Rust dependencies.
+Install [stable Rust and Cargo](https://rustup.rs/) and a C compiler for bundled SQLite (MSVC Build Tools on Windows, Xcode Command Line Tools on macOS or GCC on Linux). Run these commands from the repository root. The first build downloads the locked dependencies.
 
 ```sh
 cargo run --locked --quiet -- demo --changes
