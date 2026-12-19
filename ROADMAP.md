@@ -4,7 +4,7 @@
 
 ## Today
 
-The [offline CLI](README.md#try-the-offline-demo) demonstrates two review outcomes. The [workflow](src/workflow.rs) checks ordering and revision identity. [SQLite writer reservations](src/ledger.rs) survive a restart within one run. The CLI does not yet persist a conversation or launch agents.
+The [offline workspace](README.md#try-the-offline-demo) lets you browse synthetic threads and agents. The CLI also demonstrates two review outcomes. The [workflow](src/workflow.rs) checks ordering and revision identity. [SQLite writer reservations](src/ledger.rs) survive a restart within one run. The CLI does not yet persist a conversation or launch agents.
 
 ## [Phase 1 · Interactive TUI MVP](docs/phase-1.md)
 

@@ -4,7 +4,7 @@ A local-first workspace for coordinating coding agents across providers. Built i
 
 Imagine giving Claude Code a task, letting it delegate the implementation to Codex and asking Gemini to check an edge case. The agents can share a question, a scoped handoff or a diff without making you copy conversations between terminals. You decide which code leaves your machine and which edits land.
 
-**In development.** The first milestone is an interactive terminal app. A T3 Code-inspired desktop client follows in Phase 2. Today you can run a small offline simulation of the review step. Live providers, the interactive workspace and desktop app are still on the [roadmap](ROADMAP.md).
+**In development.** Try the [offline terminal workspace](#try-the-offline-demo) to browse sample threads and agents, or run a static code review example. Task composition, live providers and a T3 Code-inspired desktop client are on the [roadmap](ROADMAP.md).
 
 ## Inside the planned terminal workspace
 
@@ -33,7 +33,15 @@ ZeroCode    atlas / 42    Reject empty task titles          Waiting for you
 
 ## Try the offline demo
 
-Install [stable Rust and Cargo](https://rustup.rs/) and a C compiler for bundled SQLite (MSVC Build Tools on Windows, Xcode Command Line Tools on macOS or GCC on Linux). Run the following commands from the repository root.
+Install [stable Rust and Cargo](https://rustup.rs/) and a C compiler for bundled SQLite (MSVC Build Tools on Windows, Xcode Command Line Tools on macOS or GCC on Linux). The first build downloads dependencies. From the repository root, open the sample project.
+
+```sh
+cargo run --locked --quiet -- tui --demo
+```
+
+Press **Down** then **Enter** to inspect the interrupted changelog task. **Esc** returns to the selected row. **Tab** switches between threads and agents. Use **?** for help and **q** or **Ctrl+C** to quit. This demo is read-only and never launches a provider. Use at least 40 columns and 10 rows. Redirected input or output and `TERM=dumb` produce a plain summary instead.
+
+For a noninteractive review example, run any of these commands.
 
 ```sh
 cargo run --locked --quiet -- demo --changes
@@ -41,7 +49,7 @@ cargo run --locked --quiet -- demo
 cargo run --locked --quiet -- demo --json
 ```
 
-The first command shows a reviewer catching a whitespace bug. The second shows the revised proposal awaiting human review. Neither scenario opens a repository, starts a provider, writes files or requires an account. The first build downloads dependencies.
+The first command shows a reviewer catching a whitespace bug. The second shows the revised proposal awaiting human review. Neither scenario opens a repository, starts a provider, writes files or requires an account.
 
 <details>
 <summary>CLI output contract</summary>

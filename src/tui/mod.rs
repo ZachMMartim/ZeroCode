@@ -1,0 +1,171 @@
+//! Interactive navigation around a static project. No provider or project access.
+use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use std::io::{self, IsTerminal, Write};
+
+mod view;
+
+#[cfg(test)]
+mod tests;
+
+struct Entry {
+    name: &'static str,
+    status: &'static str,
+    detail: &'static str,
+    context: &'static str,
+}
+
+const THREADS: &[Entry] = &[
+    Entry {
+        name: "#42  Validation",
+        status: "Changes requested",
+        detail: "Reject empty task titles",
+        context: "Claude found a whitespace bug.",
+    },
+    Entry {
+        name: "#41  Changelog",
+        status: "Interrupted",
+        detail: "Summarize the latest changes",
+        context: "Usage unknown. No automatic retry.",
+    },
+];
+
+const AGENTS: &[Entry] = &[
+    Entry {
+        name: "Claude",
+        status: "Coordinator",
+        detail: "Plan the validation fix",
+        context: "Requested changes on #42.",
+    },
+    Entry {
+        name: "Codex",
+        status: "Worker",
+        detail: "Implement title validation",
+        context: "Proposed a change to src/task.rs.",
+    },
+    Entry {
+        name: "Gemini",
+        status: "Consultant",
+        detail: "Check the edge cases",
+        context: "Suggested testing spaces and tabs.",
+    },
+];
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Pane {
+    #[default]
+    Threads,
+    Agents,
+}
+
+impl Pane {
+    fn entries(self) -> &'static [Entry] {
+        match self {
+            Self::Threads => THREADS,
+            Self::Agents => AGENTS,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Threads => "Threads",
+            Self::Agents => "Agents",
+        }
+    }
+}
+
+#[derive(Default)]
+struct Workspace {
+    pane: Pane,
+    thread: usize,
+    agent: usize,
+    inspecting: bool,
+    help: bool,
+}
+
+impl Workspace {
+    fn selection(&self, pane: Pane) -> usize {
+        match pane {
+            Pane::Threads => self.thread,
+            Pane::Agents => self.agent,
+        }
+    }
+
+    /// Return false only for a deliberate exit. Resize never changes selection.
+    fn handle(&mut self, key: KeyEvent) -> bool {
+        if key.kind != KeyEventKind::Press {
+            return true;
+        }
+        if key.code == KeyCode::Char('q')
+            || (key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+        {
+            return false;
+        }
+        if self.help {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Char('?')) {
+                self.help = false;
+            }
+            return true;
+        }
+
+        let selected = match self.pane {
+            Pane::Threads => &mut self.thread,
+            Pane::Agents => &mut self.agent,
+        };
+        match key.code {
+            KeyCode::Char('?') => self.help = true,
+            KeyCode::Tab | KeyCode::BackTab => {
+                self.inspecting = false;
+                self.pane = match self.pane {
+                    Pane::Threads => Pane::Agents,
+                    Pane::Agents => Pane::Threads,
+                };
+            }
+            KeyCode::Down => *selected = (*selected + 1) % self.pane.entries().len(),
+            KeyCode::Up => {
+                *selected = selected
+                    .checked_sub(1)
+                    .unwrap_or(self.pane.entries().len() - 1)
+            }
+            KeyCode::Enter => self.inspecting = true,
+            KeyCode::Esc => self.inspecting = false,
+            _ => {}
+        }
+        true
+    }
+}
+
+fn plain(mut out: impl Write) -> io::Result<()> {
+    writeln!(out, "ZeroCode / atlas / Offline demo")?;
+    for pane in [Pane::Threads, Pane::Agents] {
+        writeln!(out, "\n{}", pane.title())?;
+        for entry in pane.entries() {
+            writeln!(out, "  {} / {}", entry.name, entry.status)?;
+            writeln!(out, "    {}. {}", entry.detail, entry.context)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn run() -> io::Result<()> {
+    if !io::stdin().is_terminal()
+        || !io::stdout().is_terminal()
+        || std::env::var_os("TERM").is_some_and(|term| term == "dumb")
+    {
+        return plain(io::stdout().lock());
+    }
+
+    let color = std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty());
+    // try_init installs the panic hook. Restore on I/O errors and partial setup too.
+    let result = ratatui::try_init().and_then(|mut terminal| {
+        let mut state = Workspace::default();
+        loop {
+            terminal.draw(|frame| view::render(frame, &state, color))?;
+            if let Event::Key(key) = event::read()?
+                && !state.handle(key)
+            {
+                break Ok(());
+            }
+        }
+    });
+    result.and(ratatui::try_restore())
+}
