@@ -18,6 +18,7 @@ Use a single Rust 2024 Cargo package. [Cargo targets](https://doc.rust-lang.org/
 | `src/session.rs`, `src/mailbox.rs` | Project, agent, thread and message identity | Validate membership and delivery through the controller |
 | `src/worktree.rs` | Task branch ownership, approved host edits and recovery | Require a matching decision and an exclusive writer lease |
 | `src/run.rs` | Order of durable decisions, effects and recovery | Only the controller schedules new work |
+| `src/provider.rs` | ProviderAdapter, role selection, prepared turns and shared events | No process execution or authorization |
 | `src/adapters/` | Per-provider launch plans and event decoding | Cannot spawn processes, grant rights or modify the ledger |
 | `src/supervisor.rs` | Child lifetime, byte limits, cancellation and reaping | Receives a validated launch plan |
 | `src/ledger.rs` | RunStore, run IDs, reservation outcomes and errors | Keep application decisions independent of the database driver |
@@ -33,7 +34,7 @@ Use [newtypes](https://rust-lang.github.io/api-guidelines/type-safety.html) for 
 
 Model transitions with exhaustive matches. Have a pure function return the proposed next state and requested effects. Commit the transition before starting effects. Use checked integer arithmetic when reserving capacity. A message limit can be enforced before delivery. A token count reported after completion can only inform the next decision. Represent missing usage with `Option` and display it as unknown.
 
-Start with a closed enum for the supported drivers. Give each two responsibilities, preparing a validated invocation and decoding a bounded record. Keep provider wire types private. [Serde](https://serde.rs/container-attrs.html) can tolerate extra fields in provider telemetry and reject unknown fields in your own strict commands. An unrecognized event must never authorize an action or establish success. Require an explicit terminal event, a matching attempt, clean stream completion and a successful exit. Treat disagreements as incomplete or failed.
+Register built-in adapters by stable provider ID and tested role. Each [ProviderAdapter](../src/provider.rs) prepares an invocation and decodes a bounded record. Use the same prepared turn for the transfer preview and the response. The [offline tests](../tests/provider.rs) use two synthetic protocols. No live adapter is enabled. Keep provider wire types private. [Serde](https://serde.rs/container-attrs.html) can tolerate extra fields in provider telemetry and reject unknown fields in your own strict commands. An unrecognized event must never authorize an action or establish success. Require an explicit terminal event, a matching attempt, clean stream completion and a successful exit. Treat disagreements as incomplete or failed.
 
 Use typed errors such as `UnsupportedVersion`, `FrameTooLarge` and `LeaseLost` where the caller must choose a recovery path. [Thiserror](https://docs.rs/thiserror/latest/thiserror/) can derive these as the set grows. Add safe context at the CLI boundary. Keep raw arguments, environment, prompts, model output and database rows out of debug logs and error chains.
 
