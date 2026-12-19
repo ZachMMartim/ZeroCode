@@ -4,7 +4,7 @@
 
 ## Today
 
-In the [offline workspace](README.md#try-the-offline-demo), you can browse sample threads, choose an agent, and preview a task. Drafts last until you quit. The CLI also demonstrates two review outcomes. The [workflow](src/workflow.rs) checks ordering and revision identity. [SQLite writer reservations](src/ledger.rs) survive a restart within one run. The CLI does not yet persist a conversation or launch agents.
+In the [offline workspace](README.md#try-the-offline-demo), you can choose a thread and agent, draft a task and follow a simulated handoff. Each thread has a preset diff and reviewer feedback. Drafts last until you quit. The CLI also demonstrates two review outcomes. The [workflow](src/workflow.rs) checks ordering and revision identity. [SQLite writer reservations](src/ledger.rs) survive a restart within one run. The workspace does not yet save conversations or launch agents.
 
 ## [Phase 1 · Interactive TUI MVP](docs/phase-1.md)
 

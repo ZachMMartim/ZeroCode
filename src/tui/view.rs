@@ -1,4 +1,4 @@
-use super::{AGENTS, Pane, THREADS, Workspace, composer::Mode};
+use super::{AGENTS, Pane, SAMPLES, THREADS, Workspace, composer::Mode};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
@@ -42,10 +42,23 @@ pub(super) fn render(frame: &mut Frame, state: &Workspace, color: bool) {
 
     let wide = body.width >= 94 && body.height >= 11;
     let keys: Line = if let Some(mode) = state.composer {
-        compose(frame, body, state, mode, accent);
         match mode {
-            Mode::Edit => "Tab Agent  Enter Preview  Esc Back".into(),
-            Mode::Preview => "Enter Edit    Esc Back    Ctrl+C Quit".into(),
+            Mode::Edit | Mode::Preview => {
+                compose(frame, body, state, mode, accent);
+                if mode == Mode::Edit {
+                    "Tab Agent  Enter Preview  Esc Back".into()
+                } else {
+                    "s Simulate    Enter Edit    Esc Back".into()
+                }
+            }
+            Mode::Handoff | Mode::Diff => {
+                sample(frame, body, state, mode, accent);
+                if mode == Mode::Handoff {
+                    "Tab Diff     Esc Preview   Ctrl+C Quit".into()
+                } else {
+                    "Tab Handoff  Esc Preview   Ctrl+C Quit".into()
+                }
+            }
         }
     } else if state.help {
         frame.render_widget(
@@ -114,7 +127,7 @@ fn compose(frame: &mut Frame, area: Rect, state: &Workspace, mode: Mode, accent:
             .warning
             .unwrap_or("Ctrl+U Clear   Quit discards drafts.")
     } else {
-        "Nothing sent. Quit discards drafts."
+        "Nothing sent. The diff is preset."
     };
     let thread = THREADS[state.thread].name;
     let recipient = &AGENTS[draft.recipient];
@@ -132,10 +145,15 @@ fn compose(frame: &mut Frame, area: Rect, state: &Workspace, mode: Mode, accent:
         title,
     );
 
+    render_title(frame, input, &draft.title, editing);
+    frame.render_widget(Paragraph::new(hint), status);
+}
+
+fn render_title(frame: &mut Frame, input: Rect, title: &str, editing: bool) {
     // Break at a grapheme boundary even for a title with no spaces.
     let mut rows = vec![Line::from("| ")];
     let mut column = 2;
-    for glyph in draft.title.graphemes(true) {
+    for glyph in title.graphemes(true) {
         let span = Span::raw(glyph);
         let width = span.width() as u16;
         if column + width >= input.width {
@@ -149,7 +167,70 @@ fn compose(frame: &mut Frame, area: Rect, state: &Workspace, mode: Mode, accent:
         frame.set_cursor_position((input.x + column, input.y + rows.len() as u16 - 1));
     }
     frame.render_widget(Paragraph::new(rows), input);
-    frame.render_widget(Paragraph::new(hint), status);
+}
+
+fn sample(frame: &mut Frame, area: Rect, state: &Workspace, mode: Mode, accent: Style) {
+    let draft = &state.drafts[state.thread];
+    let proposal = &SAMPLES[state.thread];
+    let thread = THREADS[state.thread].name;
+    let (writer, reviewer) = draft.sample_participants();
+    let heading = |pane, label| {
+        let active = mode == pane;
+        let marker = if active { "> " } else { "  " };
+        let line = Line::from(format!("{marker}Sample {label} / {thread}"));
+        if active {
+            line.style(accent)
+        } else {
+            line.bold()
+        }
+    };
+    let finding = Line::from(format!("{reviewer}  | {}", proposal.finding));
+    let wide = frame.area().width >= 100;
+    let [left, right] = if wide {
+        let [left, right] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(area);
+        frame.render_widget(Block::new().borders(Borders::RIGHT), left);
+        [
+            left.inner(Margin::new(1, 0)),
+            right.inner(Margin::new(2, 0)),
+        ]
+    } else {
+        [area, area]
+    };
+    if wide || mode == Mode::Handoff {
+        let [header, title, messages] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(2),
+            Constraint::Min(3),
+        ])
+        .areas(left);
+        frame.render_widget(heading(Mode::Handoff, "handoff"), header);
+        render_title(frame, title, &draft.title, false);
+        frame.render_widget(
+            Paragraph::new(vec![
+                format!("{writer} asks {reviewer} to review r1.").into(),
+                finding.clone(),
+                format!("        | {}", proposal.suggestion).into(),
+            ]),
+            messages,
+        );
+    }
+    if wide || mode == Mode::Diff {
+        frame.render_widget(
+            Paragraph::new(vec![
+                heading(Mode::Diff, "diff"),
+                format!("{writer}   {}   r1", proposal.file).into(),
+                format!("- {}", proposal.before).into(),
+                format!("+ {}", proposal.after).into(),
+                if wide {
+                    "No tests run.".into()
+                } else {
+                    finding
+                },
+                Line::from("Changes requested. No files changed.").bold(),
+            ]),
+            right,
+        );
+    }
 }
 
 fn list(frame: &mut Frame, area: Rect, state: &Workspace, pane: Pane, accent: Style) {

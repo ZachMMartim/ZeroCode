@@ -34,6 +34,101 @@ fn type_text(state: &mut Workspace, text: &str) {
 }
 
 #[test]
+fn preview_opens_a_read_only_handoff_and_diff() {
+    use KeyCode::*;
+    let mut state = Workspace::default();
+    press(&mut state, Char('n'));
+    press(&mut state, Tab);
+    type_text(&mut state, "Reject blank titles");
+    press(&mut state, Enter);
+    let preview = screen(&state, 40, 10);
+    for kind in [KeyEventKind::Repeat, KeyEventKind::Release] {
+        assert!(state.handle(KeyEvent::new_with_kind(Char('s'), KeyModifiers::NONE, kind)));
+    }
+    assert!(state.handle(KeyEvent::new(Char('s'), KeyModifiers::CONTROL)));
+    assert_eq!(screen(&state, 40, 10), preview);
+    press(&mut state, Char('s'));
+    for (w, h) in [(120, 32), (100, 10), (99, 10), (80, 24), (60, 12), (40, 10)] {
+        assert!(state.update(Event::Resize(w, h)));
+        let handoff = screen(&state, w, h);
+        for expected in [
+            "Offline demo",
+            "> Sample handoff",
+            "#42",
+            "| Reject blank titles",
+            "Codex asks Claude to review r1.",
+            "Claude  | Three spaces still pass.",
+            "Tab Diff",
+        ] {
+            assert!(handoff.contains(expected), "missing {expected}");
+        }
+        assert_eq!(handoff.contains("src/task.rs"), w >= 100);
+    }
+    press(&mut state, Tab);
+    assert!(state.update(Event::FocusLost));
+    assert!(state.update(Event::FocusGained));
+    for key in [Down, Enter, Char('n'), Backspace] {
+        press(&mut state, key);
+    }
+    for (w, h) in [(40, 10), (60, 12), (80, 24), (120, 32)] {
+        let diff = screen(&state, w, h);
+        for expected in [
+            "Offline demo",
+            "> Sample diff",
+            "#42",
+            "Codex",
+            "src/task.rs",
+            "r1",
+            "- true",
+            "+ !title.is_empty()",
+            "Changes requested",
+            "No files changed.",
+            "Claude  | Three spaces still pass.",
+            "Tab Handoff",
+            "Esc Preview",
+        ] {
+            assert!(diff.contains(expected), "missing {expected}");
+        }
+    }
+    press(&mut state, BackTab);
+    assert!(screen(&state, 40, 10).contains("> Sample handoff"));
+    press(&mut state, Esc);
+    assert_eq!(screen(&state, 40, 10), preview);
+    press(&mut state, Esc);
+    assert!(screen(&state, 40, 10).contains("> #42"));
+}
+
+#[test]
+fn changelog_sample_keeps_the_interrupted_thread_and_draft_intact() {
+    use KeyCode::*;
+    let mut state = Workspace::default();
+    press(&mut state, Down);
+    press(&mut state, Char('n'));
+    type_text(&mut state, &"s".repeat(64));
+    press(&mut state, Enter);
+    press(&mut state, Char('s'));
+    let sample = screen(&state, 40, 10);
+    assert!(sample.contains("Claude asks Gemini to review r1."));
+    let title: String = sample
+        .lines()
+        .filter_map(|l| l.strip_prefix(" | "))
+        .collect();
+    assert_eq!(title, "s".repeat(64));
+    press(&mut state, Tab);
+    let diff = screen(&state, 40, 10);
+    assert!(diff.contains("CHANGELOG.md") && diff.contains("Gemini  |"));
+    assert!(!diff.contains("src/task.rs"));
+    press(&mut state, Esc);
+    press(&mut state, Esc);
+    assert!(screen(&state, 40, 10).contains("Interrupted"));
+    assert_eq!(state.drafts[1].title, "s".repeat(64));
+    press(&mut state, Char('n'));
+    press(&mut state, Enter);
+    press(&mut state, Char('s'));
+    assert!(!state.handle(KeyEvent::new(Char('c'), KeyModifiers::CONTROL)));
+}
+
+#[test]
 fn draft_captures_shortcuts_and_survives_resize() {
     use KeyCode::*;
     let mut state = Workspace::default();
