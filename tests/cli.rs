@@ -46,9 +46,29 @@ fn json_reports_are_complete_and_scriptable() {
 }
 
 #[test]
+fn redirected_workspace_is_a_linear_demo_without_terminal_control() {
+    let output = cli(&["tui", "--demo"]);
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).unwrap();
+    for item in [
+        "Offline demo",
+        "atlas",
+        "Validation",
+        "Interrupted",
+        "Codex",
+    ] {
+        assert!(text.contains(item), "missing {item}");
+    }
+    assert!(!text.contains('\x1b'));
+}
+
+#[test]
 fn invalid_arguments_never_pollute_stdout_or_echo_input() {
     for flags in [
         vec![],
+        vec!["tui"],
+        vec!["tui", "--demo", "--live"],
         vec!["demo", "--json", "--json"],
         vec!["demo", "\x1b[2J"],
     ] {
