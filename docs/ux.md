@@ -29,7 +29,7 @@ Use the left column for project context and stable selection. Let the conversati
 | Cancel or quit | Distinguish closing a pane from cancelling work. Confirm an active shutdown, display uncertain cleanup and restore the terminal. No silent detach. |
 | Return | Restore the selected project and pending decisions. Never launch a new turn just because a thread is opened. |
 
-## Keep a plain CLI path## Start with the CLI
+## Keep a plain CLI path
 
 Run `zerocode demo` and `zerocode demo --changes` as the two reference stories. The demo simulates a run. The following sketches describe a future live run and use invented data. They do not document today's output or guarantee provider availability.
 
