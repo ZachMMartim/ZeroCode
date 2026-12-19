@@ -25,6 +25,16 @@ Use SQLite for Phase 1. When a session needs persistence, open the SQLite ledger
 
 For each storage PR, the independent reviewer must request changes if driver types reach application code or if a change weakens these guarantees.
 
+## Keep coding agents independent of providers
+
+A profile selects a provider and role. The host registers each enabled pair with one [ProviderAdapter](../src/provider.rs). Reject missing or duplicate matches. Never substitute a different provider when the requested one is unavailable.
+
+1. Add the provider's flags, input encoding and output parser in its adapter. Keep vendor types and diagnostics there. Return shared events and errors.
+2. Keep routing, consent, limits and final outcomes in the controller. The supervisor owns executable selection, process lifetime, stream limits and cancellation. A reply cannot authorize an action.
+3. Exercise the [offline contract](../tests/provider.rs) with synthetic records. Add provider-specific fixtures and meet the [compatibility requirements](providers.md#shared-release-gates) before enabling a live role.
+
+Reviewers must request changes if a new provider requires vendor-specific logic in the UI, workflow, storage or supervisor. Test new shared capabilities separately from vendor formats.
+
 ## One pass
 
 1. **Reconcile.** Inspect the working tree, issue state, open PRs, CI and review feedback. Preserve unrelated changes. Resume an existing branch before opening another for the same behavior. Fix regressions before starting new work. Skip unrelated dependency PRs.
