@@ -124,3 +124,12 @@ fn registration_cannot_overwrite_or_reparent_records() {
         "sample"
     );
 }
+
+#[test]
+fn discover_saved_ids_without_matching_names() {
+    let sessions = workspace();
+    assert!(sessions.project_ids().eq([ProjectId(1), ProjectId(2)]));
+    assert!(sessions.thread_ids(ProjectId(1)).eq([ThreadId(1)]));
+    assert!(sessions.profile_ids(ProjectId(2)).eq([ProfileId(2)]));
+    assert!(sessions.profile_ids(ProjectId(99)).next().is_none());
+}

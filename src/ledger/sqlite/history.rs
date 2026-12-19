@@ -16,7 +16,7 @@ pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
         1 => {
             "SELECT sequence, attempt_id, kind, NULL FROM events WHERE run_id = ?1 ORDER BY sequence"
         }
-        2..=4 => {
+        2..=5 => {
             "SELECT sequence, attempt_id, kind, patch_revision FROM events WHERE run_id = ?1 ORDER BY sequence"
         }
         _ => return Err(StoreError::Storage),

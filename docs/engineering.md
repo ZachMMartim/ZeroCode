@@ -56,6 +56,8 @@ These mechanisms manage lifetime. They cannot guarantee isolation from other pro
 
 Keep a private database outside the checkout. For a portable build, [bundled SQLite](https://github.com/rusqlite/rusqlite) adds a C build dependency and makes SQLite updates a release responsibility. Put one [rusqlite connection](https://docs.rs/rusqlite/latest/rusqlite/struct.Connection.html) on a [dedicated thread](https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html) behind bounded requests with acknowledgements. Enable and verify [foreign keys](https://www.sqlite.org/foreignkeys.html) per connection, set a finite busy timeout and migrate before claiming work.
 
+Schema 5 adds projects, threads and named profiles. Use `SessionStore::sessions` to read them together. The host assigns IDs. Renaming a project preserves the IDs and the selected agent in each thread. A selection records a preference. Reopening a workspace never starts a provider. The terminal demo still uses in-memory fixtures.
+
 Schema 4 lets a writer, coordinator, or consultant reserve the first turn. A standalone coordinator or consultant can answer or cancel. The ledger records that a reply arrived and leaves out the text. Only the library can start these standalone runs.
 
 Since schema 3, recording an allowed transfer reserves one reviewer turn for the proposed patch. The reservation and event commit together. A cancellation leaves the reservation unresolved. Only a recorded verdict marks the review as reported. Older transfers keep their original history without a new reservation. Reopening a run never authorizes a launch.

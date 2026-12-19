@@ -1,4 +1,5 @@
 mod history;
+mod sessions;
 use super::{Claim, DispatchState, Event, History, Role, RunId, RunStore, State, StoreError};
 use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
 use std::{path::Path, time::Duration};
@@ -63,8 +64,8 @@ impl Ledger {
                 }
                 tx.execute_batch(include_str!("../../migrations/001_dispatch.sql"))?;
             }
-            (1..=4, 0x5A434F44) => (),
-            (0..=4, _) => return Err(OpenError::WrongDatabase),
+            (1..=5, 0x5A434F44) => (),
+            (0..=5, _) => return Err(OpenError::WrongDatabase),
             _ => return Err(OpenError::UnsupportedVersion(version)),
         }
         if initialize && version < 2 {
@@ -75,6 +76,9 @@ impl Ledger {
         }
         if initialize && version < 4 {
             tx.execute_batch(include_str!("../../migrations/004_initial_role.sql"))?;
+        }
+        if initialize && version < 5 {
+            tx.execute_batch(include_str!("../../migrations/005_sessions.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db))
