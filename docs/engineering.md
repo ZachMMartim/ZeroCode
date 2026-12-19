@@ -20,7 +20,8 @@ Use a single Rust 2024 Cargo package. [Cargo targets](https://doc.rust-lang.org/
 | `src/run.rs` | Order of durable decisions, effects and recovery | Only the controller schedules new work |
 | `src/adapters/` | Per-provider launch plans and event decoding | Cannot spawn processes, grant rights or modify the ledger |
 | `src/supervisor.rs` | Child lifetime, byte limits, cancellation and reaping | Receives a validated launch plan |
-| `src/ledger.rs`, `migrations/` | SQLite transactions and ordered, embedded SQL | No provider calls inside transactions |
+| `src/ledger.rs` | RunStore, run IDs, reservation outcomes and errors | Keep application decisions independent of the database driver |
+| `src/ledger/sqlite.rs`, `migrations/` | SQLite transactions and ordered, embedded SQL | No provider calls inside transactions |
 | `src/snapshot.rs` | Read-only Git inspection and review snapshot identity | Takes validated repository and task IDs |
 | `tests/`, `tests/fixtures/` | Public CLI behavior, recovery and synthetic protocol traces | No subscriptions, network calls or personal files |
 
