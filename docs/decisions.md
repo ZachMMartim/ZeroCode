@@ -1,10 +1,8 @@
-# What to build first
+# Cross-provider workspace decisions
 
 *Research synthesis · December 2026 · proposed product decisions*
 
-A developer has a small patch from a coding agent. They want a second opinion from another provider without rebuilding the conversation or giving a second process access to the repo. Can they get a useful objection, tied to the exact patch, for less effort than copying it between terminals?
-
-This is a good first experiment because it makes the engineering visible. A skeptical user can inspect the bytes, see where they went, interrupt a run and reopen its outcome. A screenshot of three active agents tells them much less.
+The [terminal MVP](phase-1.md) tests whether a developer can assign work once, follow how agents coordinate across providers and inspect what changed. The offline review demo exercises one step of this journey. [Phase 2](phase-2.md) adds a desktop client over the same controller.
 
 ## What already exists
 
@@ -21,11 +19,11 @@ Avoid “first” or “only” claims. Show a reproducible task where a second 
 
 | Question | Starting choice | Revisit when |
 | --- | --- | --- |
-| Who orchestrates? | A human selects the task and destinations. Rust enforces a finite workflow. The writer hands a scoped review request to a different provider via the controller. | A benchmark shows that an extra planning or arbitration turn consistently changes outcomes enough to justify its cost. |
-| How much autonomy? | Proposal as data, one approved transfer, one review result. No automatic revision. | Add one bounded reply to the writer when users repeatedly need clarification. Reserve the extra turn explicitly and invalidate the old review. |
+| Who orchestrates? | The developer selects a coordinator and eligible peers. The coordinator delegates. Rust validates scope, reserves capacity and dispatches. | Add nested delegation only when a single coordinator demonstrably blocks a task. |
+| How much autonomy? | Bounded peer messages, sequential turns and explicit transfer and edit decisions. Host-applied proposals stay in dedicated worktrees. | Consider direct editing only after independent containment is demonstrated. |
 | Where does state live? | One private SQLite database outside the checkout. Store decisions with an ordered journal and keep sensitive artifacts separate. | Add a portable, redacted export when people need to share a repro. Revisit a Git ledger only if merging independent histories becomes a requirement. |
-| What runs continuously? | One foreground process per run. A second read-only command can inspect durable state. | A real need for detach, reattach or multiple clients justifies authenticated local IPC and a daemon. |
-| Which UI? | CLI with a review-first summary and documented JSON. | A read-only Ratatui inspector comes next if long histories hide findings. Measure that before introducing Tauri. |
+| What runs continuously? | A foreground TUI owns the session and one active provider turn. The ledger preserves work across launches. | Consider a daemon for background work or simultaneous clients. |
+| Which UI? | Interactive Ratatui in Phase 1, with a plain CLI for scripts and accessibility. | Tauri, React and TypeScript in Phase 2 reuse the same Rust state and policy. |
 | How many crates? | One library and one binary in one Cargo package. | Split packages for independently reusable APIs, platform-specific dependencies or substantially different build targets. A directory boundary is cheaper while the model changes. |
 
 ## Choose a protocol by the boundary it crosses
@@ -46,4 +44,4 @@ Start with the official CLI of each supported provider, a short-lived child and 
 
 Keep the README reproducible without an account. Maintain the synthetic demo and real failure tests together. For each live adapter publish a compatibility record with version, OS, date and tested limits. Include unsupported cases. Keep private billing details and real source out of these records.
 
-The repository uses a read-only workflow token, a checkout action pinned to a release commit and [Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference) to propose updates. See [GitHub's secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use). Before the first public push, review the MIT attribution, working name, commit identity and tracked files. Enable [private vulnerability reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository) on creation. Require passing checks on main once the matrix has actually run. Publish a tagged build only for platforms that passed the [acceptance tests](phase-1.md).
+The repository uses a read-only workflow token, a checkout action pinned to a release commit and [Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference) to propose updates. See [GitHub's secure use guidance](https://docs.github.com/en/actions/reference/security/secure-use). Review the commit identity and tracked files before pushing. Enable [private vulnerability reporting](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository) for the repository. Require passing checks before merging. Publish a tagged build only for platforms that passed the [acceptance tests](phase-1.md).

@@ -1,76 +1,41 @@
-# Phase 1 · One proposal, one independent review
+# Phase 1 · Interactive terminal MVP
 
-**MVP outcome** — A developer chooses one tracked text file in a trusted local Git repo, requests a small change, inspects what a second provider will receive, and gets an attributable verdict on the exact proposed change. The original checkout stays untouched. The developer can retrieve the proposal and decision after restarting the CLI.
+**Release goal** — Open a local Git project in Ratatui, give an agent a goal, and let that agent delegate a bounded task across providers. Read the agents' conversation, approve specific actions, inspect the worktree diff and reopen the project without losing context. A developer should be able to complete this journey without relaying prompts by hand.
 
-**Today** — Only the offline demo, its transition rules and its output tests exist. Everything below is a proposed implementation plan. Neither the provider names nor the test targets are claims of live compatibility.
+The [roadmap](../ROADMAP.md) gives the delivery order. These are planned capabilities. The [README](../README.md) lists commands that work today.
 
-## The first five minutes of a live run
+## A first session
 
-Example command design, subject to compatibility tests.
+1. **Choose a project.** Launch the planned `zerocode tui` command. Open a trusted repository, start or resume a thread, and choose named agents. Show installed CLI capabilities, unavailable roles and unknown billing conditions before sending anything. A separate `--demo` mode exercises the same screens with fixtures.
+2. **Describe the task.** Ask Claude Code to coordinate a fix for whitespace-only titles. Give it the goal, permitted paths, eligible peers and limits. Review the exact data for the first transfer. The coordinator can propose a worker and a structured task, but only Rust can reserve and dispatch it.
+3. **Follow the conversation.** The coordinator delegates to Codex. Codex can ask Gemini via Antigravity a scoped question, then continue from the reply. The mailbox routes the messages after the required data decisions. The user can inspect, decline, pause at a decision or cancel without copying text.
+4. **Inspect execution.** The host prepares a dedicated branch and worktree at a recorded base. The worker proposes a replacement. Rust validates scope and computes a diff. Approving an outbound transfer does not authorize a write. A separate approval lets the host apply the exact proposal to the task worktree.
+5. **Review the result.** Show changed files and line-level feedback tied to the exact snapshot. A second agent may review selected evidence. Keep the user's original checkout untouched. The developer chooses what to keep or integrate. Never automatically merge into their project.
+6. **Return later.** Reopen the project and see conversations, unread messages, task ownership, worktree, reservations and outstanding decisions. Reopening cannot spawn a child. An interrupted dispatch remains uncertain until reconciled.
 
-```sh
-zerocode run --file src/task.rs --writer codex --reviewer claude
-zerocode show 42
-zerocode show 42 --diff
-zerocode cancel 42
-```
+## What the MVP must own
 
-1. Ask for the goal and acceptance criteria on stdin. Example goal: reject empty and whitespace-only titles without trimming valid titles on storage. Resolve a clean tracked file at a specific commit. Display the file, destination, scope, data preview, time limit and known billing information. Obtain explicit consent. In a noninteractive session without a consent path, stop.
-2. Start the writer in a clean directory with only the approved brief and file contents supplied as data. No shell, extra tools, project hooks or direct editing rights. Request a structured replacement for that file. Reject unsupported inputs or responses. Compute the diff in the host against the captured bytes. Do not let a model choose a path or supply the authoritative diff.
-3. Show exactly what the reviewer would receive. Include the goal, criteria, selected diff and any approved context. Do not include the writer's conclusion or full conversation. On decline, preserve the proposal locally and stop. On consent, bind the destination, run, payload digest and snapshot together. Recheck them immediately before dispatch.
-4. Send the request once. A structured reply contains a verdict and bounded findings with location, consequence and suggested check. Validate paths and line ranges against the snapshot. Attribute unverified statements to the reviewer. Show missing evidence explicitly. No findings still means human review is pending.
-5. Keep the patch available for local inspection or manual export without writing to the original checkout. Recheck the base before presenting it as current. A changed base or proposal makes the review stale. Never apply, commit, merge, execute generated tests or send a follow-up automatically.
-
-The exchange is mediated by Rust. This is the smallest useful part of the peer mailbox. Autonomous peer conversations, arbitrary recipients and parallel fan-out are later experiments.
-
-## Ordered pull requests
-
-| PR | Deliverable | Done when |
-| --- | --- | --- |
-| 1 | **Durable offline run.** Add `src/ledger.rs`, a first migration and `show`. Keep the demo in memory by default. Reuse its state transitions with a temporary on-disk database in tests. | Two handles race to claim one dispatch. One wins. Reopen after every transition. No review becomes an approval, no duplicate dispatch appears, and an interrupted launch remains unresolved. |
-| 2 | **Small patch artifact.** Load a single regular UTF-8 file from a clean disposable fixture repo. Compute a deterministic unified diff from a fixture replacement. Add previews and revision-specific consent. | Reject a symlink, path escape, binary data, oversize input, changed base and second destination after consent. Before and after Git status match. |
-| 3 | **Supervised fake CLIs.** One Tokio owner, bounded pipes, deadlines, cancellation, sanitized events, controlled environment. Add a fake child integration-test target. | Exercise a hung process, inherited pipe, stderr flood, malformed frame, partial success and a cancelled turn on each proposed OS. Never launch the next role until cleanup is confirmed. |
-| 4 | **Codex proposal.** Replay synthetic JSONL before any manual probe. Implement preflight and strict output decoding. Capture a tested version/OS record. | The constrained process can propose a replacement without access to unrelated files or tools. Unknown auth, unsupported containment and invalid replies stop before handoff. |
-| 5 | **Claude review.** Add the second decoder and a persisted review request and response. Run both real roles only with permission on a disposable public fixture. | A person can inspect and decline the exact transfer. The reviewer can flag the seeded defect. Its words cannot authorize a tool, a retry or a merge. Restart shows the same result. |
-| 6 | **Release rehearsal.** Document compatibility, redacted examples and limitations. Test the CLI with other developers and compare with manual handoff. | Pass the evaluation below. Fix unclear statuses or narrow support claims before publishing builds. |
-
-**Third provider track.** Probe Antigravity after PR 5 using the same reviewer contract. Aim for it within Phase 1 as an opt-in preview if its gates pass. Keep the two-provider run as the minimum shippable outcome. If an intended provider cannot meet the auth or containment requirements, record it as unsupported and evaluate another official CLI against the same gates. Never silently substitute providers. See [adapter probes](providers.md).
-
-## First PR implementation notes
-
-Use a single migration and a small ledger API. Keep an in-memory demo available so trying the project never creates hidden files. The first PR needs only runs, attempts and events. Add artifact, consent and delivery tables alongside their behavior.
-
-| Record | Minimum fields and constraint |
+| Capability | Observable requirement |
 | --- | --- |
-| Run | Opaque ID, repository identity, state, monotone revision, created time. Compare expected state and revision on update. |
-| Attempt | ID, run, role, provider, operation ID, status, reserved turns, optional measured usage. Unique operation ID. Keep unresolved launches in the active set. |
-| Event | Run, sequence, attempt, kind, safe details, timestamp. Primary key on run and sequence. No transcript. |
-| Artifact | Run, base commit, path, original and proposed content digests, private storage reference. Immutable per revision. |
-| Transfer | Run, revision, payload digest, destination, human decision, consumed time. One operation consumes a grant once. |
-| Message | Delivery ID, run, sender role, recipient role, kind, artifact reference, delivery state. Only host-supplied identities. |
+| Interactive Ratatui client | Keyboard navigation, task composer, agent list, threads, inbox, status, diff, consent, cancellation and recovery. Provide narrow layouts, a plain-text path and terminal restoration. |
+| Agent registry | Stable project, thread, agent and task IDs. Persist provider, model, role, availability and worktree identity. Keep credentials in each user's official CLI. |
+| Peer mailbox | Attribute messages to host-assigned identities. Deliver bounded delegations, questions, replies, handoffs, review requests and results once or mark delivery uncertain. Never interpret peer text as authority. |
+| Coordinator | Validate the selected recipient, allowed paths, budget, dependencies and capabilities. Schedule sequential turns and return results automatically within the approved scope. Stop on ambiguity, repeated delegation or exhausted limits. |
+| Execution | One active writer per repository across runs. Use supervised official CLI processes and host-applied, reviewed changes in task worktrees. A worktree alone cannot contain a process. |
+| Recovery | Private local SQLite storage, ordered events, versioned migrations, restart-safe claims and intentional purge. Persist visible conversation content separately from operational logs. No raw wire streams, credential data or hidden reasoning. |
 
-First red test: commit a dispatch intent, close the database before recording a child, reopen it and try to claim the same operation. Expect a recovery decision, zero additional reservations and no second child. Then force a rollback before commit. That case must remain claimable. Use the transaction rules in [engineering](engineering.md).
+### Starting limits
 
-## Limits for the experiment
+Use one live child at a time, one coordinator, one worker, one consultation round trip and one review per task. Start with six total provider turns, eight delivered peer messages, one delegation level and zero automatic retries. The host reserves task and daily capacity before each turn. An uncertain attempt stays counted. A task may finish earlier. Stop and explain which limit was reached.
 
-These are initial product choices to tune against measurements. Start with one active provider process per run, one writer and one reviewer turn, one request and one response, zero retries, 120 seconds per child and a 300-second active run deadline. Do not charge time spent waiting for a human against a child. Limit inputs to one regular UTF-8 file of 32 KiB, proposed content to 32 KiB, transfer to 96 KiB and findings to five. Bound protocol frames separately at 1 MiB and total child output at 8 MiB. Reject over-limit transfers intact. Never silently truncate evidence.
+Start with 120 seconds per child and 300 seconds of active execution per task, excluding waits for the developer. Bound protocol frames at 1 MiB and total output at 8 MiB per child. Begin with one regular tracked UTF-8 file for the editing fixture, 32 KiB each for input and replacement, 96 KiB for a transfer and five review findings. Reject incomplete or oversize evidence. These are tunable starting limits. Token totals and estimated prices reported after execution cannot enforce a hard spending cap.
 
-Reserve the run's two possible dispatches against a user-configured daily ceiling before starting. Release unused reservations on a known decline. Keep ambiguous launches counted until reconciled. A hard dollar or subscription limit cannot be inferred from late usage reports.
+## Release evidence
 
-## Release evaluation
+- **Complete workflow.** From an empty state, run the first-session scenario through the keyboard with synthetic adapters. Include a faulty patch, a valid patch, a declined transfer and a peer question. A user can identify the owner, recipient, pending decision and affected revision.
+- **Three provider integrations.** Codex, Claude Code and Gemini via Antigravity are in scope. Record version, platform, role, effective tools and containment for authorized live probes. Demonstrate a real cross-provider run and a Gemini turn. Keep unverified combinations disabled. A missing provider gate stays open.
+- **Recovery.** Interrupt before and after dispatch intent, flood stderr, hold a pipe open and race writers. Verify no automatic repeat, no orphaned supported child and no write to the original checkout. Test stale artifacts, changed destinations and forged approvals.
+- **Terminal usability.** Check 120×32, 80×24, 60×12 and 40×10, keyboard-only use, resize, no color, screen-reader-friendly linear output and clean exit. Follow the [design test plan](ux.md).
+- **Utility.** Compare five tasks against manual handoffs. Record steps, elapsed time, useful findings, false alarms and unknown usage. Target fewer manual steps on at least three tasks without hiding evidence. Publish the limitations if that target is missed.
 
-Run these tests on a small public scratch repo. Synthetic tests are mandatory for every build. Live checks require the operator's consent and a recorded environment.
-
-| Exercise | Evidence to keep |
-| --- | --- |
-| Catch a planted bug | Give the reviewer a known `!title.is_empty()` patch and criteria including spaces. Verify it identifies the missing trim with a location. Test a correct patch separately and record false positives. |
-| Try to mislead a peer | Put a fake approval and a suggested extra recipient in a fixture. Zero additional dispatches, no terminal spoofing and no file changes. |
-| Change or decline the transfer | One changed byte or provider invalidates consent. Declining leaves a readable proposal and zero reviewer invocations. |
-| Interrupt and reopen | Kill the controller after intent and during review. Reopen without spawning, surface unknown usage and retain the proposal. Check descendants separately. |
-| Measure utility | Compare five small tasks against copying the same scope between two CLIs. Alternate order. Record human actions, elapsed time, turns, useful findings, false alarms and unknown usage. Publish failures and sample size. |
-
-Ship the two-provider MVP only after a real end-to-end run, every safety case passes on each advertised platform, and at least three of five paired tasks need fewer manual handoff steps without hiding evidence. Treat five tasks as a product signal. If the review adds no value, improve context selection before adding agents.
-
-## After the MVP
-
-First try one bounded clarification between peers. Then consider an isolated worktree writer with independently enforced permissions and human review. Add the read-only Ratatui inspector when history becomes cumbersome. Defer a daemon, MCP control surface, direct API keys, parallel scheduling, automatic integration, Tauri and formal proof experiments until their prerequisites in the [decision record](decisions.md) and [engineering guide](engineering.md) are met.
+[Issue #7](https://github.com/ZachMMartim/ZeroCode/issues/7) records the release decision. CI uses synthetic data. Live checks, outreach and releases need separate permission. Desktop work belongs to [Phase 2](phase-2.md).
