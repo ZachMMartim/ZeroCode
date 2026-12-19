@@ -14,11 +14,21 @@ Work through the [MVP milestone](https://github.com/ZachMMartim/ZeroCode/milesto
 ## One pass
 
 1. **Reconcile.** Inspect the working tree, issue state, open PRs, CI and review feedback. Preserve unrelated changes. Resume an existing branch before opening another for the same behavior. Fix regressions before starting new work. Skip unrelated dependency PRs.
-2. **Bound the change.** Pick the earliest unblocked acceptance criterion. Describe its observable failure. Use a fresh branch such as `feat/2-dispatch-ledger` from current main. If dependent work must be stacked, base it on the required branch and identify the parent in the PR. Recheck the diff against main when the parent lands.
+2. **Bound the change.** Pick the earliest unblocked acceptance criterion. Describe its observable failure. Use a fresh branch such as `feat/2-dispatch-ledger` from current main. Land the parent before opening dependent work.
 3. **Prove the failure.** Write a focused failing regression test with synthetic data. Record what failed. For docs, reproduce the command or check the claim against source. No live accounts, private source or secrets in tests.
 4. **Implement and inspect.** Change the smallest useful behavior. Include directly related docs and tests. Inspect error paths, the full diff and the staged file list. Run [the local checks](../CONTRIBUTING.md) and any relevant skill. Never skip a failing gate to advance the queue.
 5. **Submit.** Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for each commit and the PR title. Use `type(scope): imperative summary`, for example `fix(ledger): reject a duplicate dispatch`. Separate unrelated refactors, dependency upgrades, formatting and features. Reference the issue, explain why, show before/after evidence and name outstanding gates. Use `Refs #N` for partial work. Reserve `Closes #N` for a complete change targeting main.
-6. **Verify and hand off.** Inspect the hosted diff, check CI and address failures on that branch. Record the next missing behavior in the PR. Wait for human review and merge. Never approve your own work, force-push over someone else's changes, publish a release or close incomplete issues.
+6. **Review and integrate.** Apply the gates below to each PR. Record any remaining work in the PR. Keep partial issues open.
+
+## Independent review and automatic merge
+
+This policy applies to the maintainer-authorized Phase 1 loop, including its setup PRs #8 and #9. It excludes unrelated changes, third-party contributions and dependency bots.
+
+1. Assign a separate reviewer agent to each PR. The reviewer must have no implementation role on that PR. Give it the issue, scope, current base and exact head SHA. Have it inspect the full diff, tests, safety, compatibility and any earlier feedback. Require an explicit `APPROVED` or `CHANGES_REQUESTED` verdict for the reviewed SHA.
+2. Address findings and CI failures on the same branch with focused commits and regression tests where applicable. Return the entire revised diff to independent review. Every head change invalidates approval. If the base changes, inspect the comparison again and refresh the branch, tests and review when integration could be affected.
+3. Record the agent's verdict, SHA, reasoning and disposition of findings in a clearly attributed PR comment. This records a separate agent's review under the maintainer's account. Never submit a self-approval or infer consent from a comment. Honor all GitHub review requirements independently.
+4. Immediately before merging, verify the PR is open, ready, mergeable, from the expected branch in this repository and targets main. Confirm the exact approved head, no unresolved feedback, and successful GitHub Actions CI for that head on Ubuntu, macOS and Windows. Missing, skipped, stale, pending or failing checks block the merge. Respect every additional required check and branch rule.
+5. Once all gates pass, squash-merge through GitHub using the Conventional Commit title and a head SHA precondition. Confirm the merged state and resulting main commit. Check main CI before starting dependent work. If a gate changes or cannot be verified, stop the merge and reassess. Never bypass protections, force-push, publish releases or push directly to main.
 
 ## Stopping rules
 
