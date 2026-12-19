@@ -3,6 +3,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, Ke
 use std::io::{self, IsTerminal, Write};
 
 mod composer;
+mod timeline;
 mod view;
 
 #[cfg(test)]
@@ -200,21 +201,38 @@ fn plain(mut out: impl Write) -> io::Result<()> {
     )
 }
 
+pub fn interactive() -> bool {
+    io::stdin().is_terminal()
+        && io::stdout().is_terminal()
+        && std::env::var_os("TERM").is_none_or(|term| term != "dumb")
+}
+
 pub fn run() -> io::Result<()> {
-    if !io::stdin().is_terminal()
-        || !io::stdout().is_terminal()
-        || std::env::var_os("TERM").is_some_and(|term| term == "dumb")
-    {
+    if !interactive() {
         return plain(io::stdout().lock());
     }
+    screen(Workspace::default(), view::render, Workspace::update)
+}
 
+pub fn inspect(id: zerocode::ledger::RunId, history: zerocode::ledger::History) -> io::Result<()> {
+    screen(
+        timeline::Timeline::new(id, history),
+        |frame, view, color| view.render(frame, color),
+        timeline::Timeline::update,
+    )
+}
+
+fn screen<T>(
+    mut state: T,
+    draw: impl Fn(&mut ratatui::Frame, &T, bool),
+    update: impl Fn(&mut T, Event) -> bool,
+) -> io::Result<()> {
     let color = std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty());
     // try_init installs the panic hook. Restore on I/O errors and partial setup too.
     let result = ratatui::try_init().and_then(|mut terminal| {
-        let mut state = Workspace::default();
         loop {
-            terminal.draw(|frame| view::render(frame, &state, color))?;
-            if !state.update(event::read()?) {
+            terminal.draw(|frame| draw(frame, &state, color))?;
+            if !update(&mut state, event::read()?) {
                 break Ok(());
             }
         }

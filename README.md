@@ -84,6 +84,8 @@ cargo run --locked --quiet -- show 1
 
 The first command saves the simulated review and prints its ID. Omit `--changes` to save the other verdict. The second command reads the saved steps without starting a turn. A completed review still needs your decision. If a save stops after the writer reservation, the run shows an interruption and unknown usage.
 
+To inspect the same run in the terminal workspace, run `cargo run --locked --quiet -- tui --show 1` with the saved ID. The timeline opens on the last recorded step. Press `Up` or `Down` to inspect a step and `Esc` or `q` to quit. The viewer cannot retry the task or approve a change. Redirecting input or output prints the same summary as `show`.
+
 Only `demo --save` writes history. Use `--json` separately. The interactive demo still keeps drafts in memory.
 
 On Windows, the file is `%LOCALAPPDATA%\ZeroCode\demo.db`. On Linux and macOS, it is `$HOME/.zerocode/demo.db`. ZeroCode keeps run IDs, reservations, event types, patch revisions, and timestamps. It does not save the prompt, source, or review text. Entries have no expiry. To discard all saved simulations, close ZeroCode and remove the demo database and any matching SQLite sidecar files.

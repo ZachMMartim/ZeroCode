@@ -98,8 +98,17 @@ pub fn save_demo(verdict: Verdict) -> io::Result<ExitCode> {
     }
 }
 
-pub fn show(id: RunId) -> io::Result<ExitCode> {
+pub fn show(id: RunId, interactive: bool) -> io::Result<ExitCode> {
     match open(false).and_then(|db| db.history(id)) {
+        Ok(history) if interactive && crate::tui::interactive() => {
+            match crate::tui::inspect(id, history) {
+                Ok(()) => Ok(ExitCode::SUCCESS),
+                Err(_) => {
+                    eprintln!("Cannot display the timeline. Try zerocode show {id}.");
+                    Ok(ExitCode::FAILURE)
+                }
+            }
+        }
         Ok(history) => {
             render(io::stdout().lock(), id, &history)?;
             Ok(ExitCode::SUCCESS)
@@ -117,8 +126,8 @@ pub fn show(id: RunId) -> io::Result<ExitCode> {
     }
 }
 
-fn render(mut out: impl io::Write, id: RunId, history: &History) -> io::Result<()> {
-    let outcome = match history.state() {
+pub(crate) fn outcome(history: &History) -> &'static str {
+    match history.state() {
         None => "No writer reservation",
         Some(State::Writing) => "Interrupted. Usage unknown.",
         Some(State::AwaitingConsent(_)) => "Waiting for transfer consent",
@@ -126,19 +135,27 @@ fn render(mut out: impl io::Write, id: RunId, history: &History) -> io::Result<(
         Some(State::Reviewed(_, Verdict::NoFindings)) => "Awaiting human review",
         Some(State::Reviewed(_, Verdict::ChangesRequested)) => "Changes requested",
         Some(State::Cancelled) => "Cancelled. Cleanup unconfirmed.",
-    };
+    }
+}
+
+pub(crate) fn step_label(event: &Event) -> &'static str {
+    match event {
+        Event::Proposed(_) => "Writer proposed a change",
+        Event::TransferAllowed(_) => "Simulated transfer allowed",
+        Event::Reported(_, Verdict::NoFindings) => "Reviewer found no issues",
+        Event::Reported(_, Verdict::ChangesRequested) => "Reviewer requested changes",
+        Event::Cancel => "Cancellation recorded",
+    }
+}
+
+fn render(mut out: impl io::Write, id: RunId, history: &History) -> io::Result<()> {
+    let outcome = outcome(history);
     writeln!(out, "{outcome}\nOffline demo / run {id}\n")?;
     if history.state().is_some() {
         writeln!(out, "01  Writer reserved")?;
     }
     for (index, event) in history.events().iter().enumerate() {
-        let step = match event {
-            Event::Proposed(_) => "Writer proposed a change",
-            Event::TransferAllowed(_) => "Simulated transfer allowed",
-            Event::Reported(_, Verdict::NoFindings) => "Reviewer found no issues",
-            Event::Reported(_, Verdict::ChangesRequested) => "Reviewer requested changes",
-            Event::Cancel => "Cancellation recorded",
-        };
+        let step = step_label(event);
         writeln!(out, "{:02}  {step}", index + 2)?;
         if let Event::Proposed(patch) = event {
             writeln!(out, "    Patch r{}", patch.0)?;
