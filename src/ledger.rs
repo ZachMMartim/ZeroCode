@@ -1,4 +1,4 @@
-//! Durable writer admission. A recorded intent survives a crash before launch.
+//! Durable turn reservations. A recorded intent survives a crash before launch.
 //! No process, provider payload, or secret enters this module.
 
 use crate::workflow::{Event, State};
@@ -61,6 +61,8 @@ pub enum StoreError {
 /// The controller decides whether to launch a writer. The store records intent.
 pub trait RunStore {
     fn history(&self, run: RunId) -> Result<History, StoreError>;
+    /// Recording an allowed transfer reserves one reviewer turn in the same commit.
+    /// The caller supplies the decision. This operation never starts a process.
     fn record(&mut self, run: RunId, expected: i64, event: Event) -> Result<(), StoreError>;
     fn create_run(&self) -> Result<RunId, StoreError>;
     fn writer_state(&self, run: RunId) -> Result<DispatchState, StoreError>;
@@ -70,10 +72,17 @@ pub trait RunStore {
     fn claim_writer(&mut self, run: RunId) -> Result<Claim, StoreError>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewReservation {
+    NeedsReconciliation,
+    Reported,
+}
+
 /// Revision one records dispatch intent. Later revisions record workflow events.
 /// Replaying a transfer decision never grants permission to send another request.
 #[derive(Default)]
 pub struct History {
+    reviewer_reserved: bool,
     state: Option<State>,
     events: Vec<Event>,
 }
@@ -81,6 +90,14 @@ pub struct History {
 impl History {
     pub fn revision(&self) -> i64 {
         i64::from(self.state.is_some()) + self.events.len() as i64
+    }
+
+    /// Older histories can include a transfer without a reviewer reservation.
+    pub fn reviewer(&self) -> Option<ReviewReservation> {
+        self.reviewer_reserved.then_some(match self.state {
+            Some(State::Reviewed(_, _)) => ReviewReservation::Reported,
+            _ => ReviewReservation::NeedsReconciliation,
+        })
     }
 
     pub fn events(&self) -> &[Event] {
@@ -116,9 +133,29 @@ impl History {
 mod tests {
     use super::*;
     #[test]
+    fn a_reviewer_reservation_stays_uncertain_after_cancellation() {
+        use crate::workflow::Revision;
+        let mut history = History {
+            state: Some(State::Reviewing(Revision(1))),
+            reviewer_reserved: true,
+            events: vec![
+                Event::Proposed(Revision(1)),
+                Event::TransferAllowed(Revision(1)),
+            ],
+        };
+        history.advance(Event::Cancel).unwrap();
+        assert_eq!(
+            history.reviewer(),
+            Some(ReviewReservation::NeedsReconciliation)
+        );
+        assert_eq!(history.writer_state(), DispatchState::ProposalRecorded);
+    }
+
+    #[test]
     fn cancellation_alone_cannot_confirm_a_writer_stopped() {
         let mut history = History {
             state: Some(State::Writing),
+            reviewer_reserved: false,
             events: vec![],
         };
         history.advance(Event::Cancel).unwrap();
