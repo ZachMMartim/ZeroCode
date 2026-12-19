@@ -1,0 +1,135 @@
+use std::{
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+use tempfile::tempdir;
+use zerocode::ledger::{Claim, Ledger};
+
+fn run(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_zerocode"))
+        .args(args)
+        .env("LOCALAPPDATA", root)
+        .env("HOME", root)
+        .env("NO_COLOR", "1")
+        .env("ZEROCODE_TEST_TOKEN", "fake-secret-446")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap()
+}
+
+fn directory(root: &Path) -> std::path::PathBuf {
+    root.join(if cfg!(windows) {
+        "ZeroCode"
+    } else {
+        ".zerocode"
+    })
+}
+
+#[test]
+fn ordinary_demos_and_failed_lookups_never_create_state() {
+    let root = tempdir().unwrap();
+    for args in [
+        &["demo"][..],
+        &["demo", "--json"],
+        &["demo", "--changes"],
+        &["tui", "--demo"],
+    ] {
+        assert!(run(root.path(), args).status.success());
+    }
+    for args in [
+        &["show", "0"][..],
+        &["show", "1", "extra"],
+        &["demo", "--save", "--json"],
+        &["demo", "--save", "--save"],
+    ] {
+        assert_eq!(run(root.path(), args).status.code(), Some(2));
+    }
+    let missing = run(root.path(), &["show", "1"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert!(!directory(root.path()).exists());
+}
+
+#[test]
+fn both_verdicts_survive_restart_without_storing_task_text() {
+    let root = tempdir().unwrap();
+    for (id, args, verdict) in [
+        ("1", &["demo", "--save"][..], "Awaiting human review"),
+        (
+            "2",
+            &["demo", "--changes", "--save"][..],
+            "Changes requested",
+        ),
+    ] {
+        let saved = run(root.path(), args);
+        assert!(saved.status.success(), "{:?}", saved.stderr);
+        assert!(
+            String::from_utf8(saved.stdout)
+                .unwrap()
+                .contains(&format!("zerocode show {id}"))
+        );
+        let shown = run(root.path(), &["show", id]);
+        assert!(shown.status.success());
+        let text = String::from_utf8(shown.stdout).unwrap();
+        assert!(text.contains("Offline demo") && text.contains(verdict));
+        assert!(text.contains("No automatic retry"));
+        assert!(text.lines().all(|line| line.len() <= 40));
+        assert!(!text.contains('\x1b'));
+    }
+    let path = directory(root.path()).join("demo.db");
+    let before = std::fs::read(&path).unwrap();
+    let text = String::from_utf8_lossy(&before);
+    for private in [
+        "fake-secret-446",
+        "Reject empty task titles",
+        "src/task.rs",
+        "title.is_empty()",
+    ] {
+        assert!(!text.contains(private));
+    }
+    let missing = run(root.path(), &["show", "99"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        String::from_utf8(missing.stderr)
+            .unwrap()
+            .contains("Run not found")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    let mut db = Ledger::open(&path).unwrap();
+    let run_id = db.create_run().unwrap();
+    assert_eq!(db.claim_writer(run_id), Ok(Claim::Reserved));
+    drop(db);
+    let before = std::fs::read(&path).unwrap();
+    let result = run(root.path(), &["show", &run_id.to_string()]);
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("Interrupted") && text.contains("Usage unknown"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn refuse_project_storage_and_relative_roots() {
+    let root = tempdir().unwrap();
+    std::fs::create_dir(root.path().join(".git")).unwrap();
+    for path in [root.path(), Path::new("relative")] {
+        assert_eq!(run(path, &["demo", "--save"]).status.code(), Some(1));
+    }
+    assert!(!directory(root.path()).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn refuse_shared_directories_and_links() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = tempdir().unwrap();
+    let dir = directory(root.path());
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(run(root.path(), &["demo", "--save"]).status.code(), Some(1));
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let target = root.path().join("outside");
+    symlink(&target, dir.join("demo.db")).unwrap();
+    assert_eq!(run(root.path(), &["demo", "--save"]).status.code(), Some(1));
+    assert!(!target.exists());
+}

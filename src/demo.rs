@@ -1,4 +1,5 @@
 //! Synthetic, static data only. No repository or provider is opened.
+use crate::ledger::{Claim, RunId, RunStore, StoreError};
 use crate::workflow::{Event, Revision, State, Verdict};
 use serde::Serialize;
 use std::fmt;
@@ -18,13 +19,29 @@ pub struct Report {
     comment: &'static str,
 }
 
-pub fn simulate(verdict: Verdict) -> Report {
+pub fn save(store: &mut dyn RunStore, verdict: Verdict) -> Result<RunId, StoreError> {
+    let id = store.create_run()?;
+    if store.claim_writer(id)? != Claim::Reserved {
+        return Err(StoreError::InvalidTransition);
+    }
+    for (index, event) in steps(verdict).into_iter().enumerate() {
+        store.record(id, index as i64 + 1, event)?;
+    }
+    Ok(id)
+}
+
+fn steps(verdict: Verdict) -> [Event; 3] {
     let id = Revision(1);
-    let events = [
+    [
         Event::Proposed(id),
         Event::TransferAllowed(id),
         Event::Reported(id, verdict),
-    ];
+    ]
+}
+
+pub fn simulate(verdict: Verdict) -> Report {
+    let events = steps(verdict);
+
     let state = events.into_iter().try_fold(State::Writing, State::apply);
     let Ok(State::Reviewed(revision, verdict)) = state else {
         unreachable!("the built-in scenario must end in a review");
@@ -88,5 +105,20 @@ impl fmt::Display for Report {
             f,
             "      Simulation only. No files changed or providers contacted."
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_demos_end_in_review_without_an_approval() {
+        for verdict in [Verdict::ChangesRequested, Verdict::NoFindings] {
+            let result = steps(verdict)
+                .into_iter()
+                .try_fold(State::Writing, State::apply);
+            assert_eq!(result, Ok(State::Reviewed(Revision(1), verdict)));
+        }
     }
 }

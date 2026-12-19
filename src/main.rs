@@ -2,15 +2,19 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 use zerocode::{demo::simulate, workflow::Verdict};
 
+mod saved;
 mod tui;
 
-const HELP: &str = "zerocode demo [--changes] [--json]
+const HELP: &str = "zerocode demo [--changes] [--json | --save]
+zerocode show <id>
 zerocode tui --demo
 
 Simulate a cross-provider code review without a login or network access.
 
   tui --demo  Explore the offline project with the keyboard
   --changes   Show a review that catches a whitespace bug
+  --save      Save the demo and print its run ID
+  show <id>   Inspect a saved demo without running it
   --json      Print a single JSON report
   -h, --help  Show this help";
 
@@ -30,6 +34,15 @@ fn run() -> io::Result<ExitCode> {
                 }
             };
         }
+        Some("show") => {
+            let Some(id) = args.next().and_then(|s| s.to_str()?.parse().ok()) else {
+                return Ok(usage_error());
+            };
+            if args.next().is_some() {
+                return Ok(usage_error());
+            }
+            return saved::show(id);
+        }
         Some("demo") => {}
         Some("-h" | "--help") => {
             writeln!(io::stdout(), "{HELP}")?;
@@ -37,26 +50,32 @@ fn run() -> io::Result<ExitCode> {
         }
         _ => return Ok(usage_error()),
     }
-    let mut out = io::stdout().lock();
     let mut changes = false;
     let mut json = false;
+    let mut save = false;
     for arg in args {
         match arg.to_str() {
             Some("--changes") if !changes => changes = true,
-            Some("--json") if !json => json = true,
+            Some("--json") if !json && !save => json = true,
+            Some("--save") if !save && !json => save = true,
             Some("-h" | "--help") => {
-                writeln!(out, "{HELP}")?;
+                writeln!(io::stdout().lock(), "{HELP}")?;
                 return Ok(ExitCode::SUCCESS);
             }
             _ => return Ok(usage_error()),
         }
     }
 
-    let report = simulate(if changes {
+    let verdict = if changes {
         Verdict::ChangesRequested
     } else {
         Verdict::NoFindings
-    });
+    };
+    if save {
+        return saved::save_demo(verdict);
+    }
+    let mut out = io::stdout().lock();
+    let report = simulate(verdict);
     if json {
         serde_json::to_writer(&mut out, &report)?;
         writeln!(out)?;
@@ -68,9 +87,7 @@ fn run() -> io::Result<ExitCode> {
 }
 
 fn usage_error() -> ExitCode {
-    eprintln!(
-        "Expected zerocode demo [--changes] [--json] or zerocode tui --demo. Try zerocode --help."
-    );
+    eprintln!("Invalid command or arguments. Try zerocode --help.");
     ExitCode::from(2)
 }
 

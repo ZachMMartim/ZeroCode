@@ -1,6 +1,8 @@
 # Security boundaries
 
-**Current build** — The demo prints a synthetic review. The demo has no provider execution, input files, network client, stored state or human authorization mechanism. The separate SQLite library can persist writer reservations in a caller-selected database. The state machine checks ordering and revision equality. Its events are ordinary Rust values. It cannot authenticate the origin of a decision.
+The demo uses synthetic data. Only `demo --save` writes the [offline event history](README.md#save-and-reopen-a-simulated-review). The demo directory uses owner-only permissions on Unix. Windows inherits permissions from local application data. ZeroCode does not audit Windows access rules. Use a trusted, private user profile. The demo database is for synthetic events only.
+
+`show` reads history without dispatching a turn. A recorded transfer or review cannot authorize another action. The workflow validates ordering and revision identity. It cannot authenticate the origin of a decision.
 
 **Reporting** — Use GitHub's private “Report a vulnerability” option if enabled. If unavailable, request a private contact in an issue without disclosing vulnerability details. Include a minimal synthetic reproduction, revision, operating system and observed effect in the private report. Omit real code, transcripts, tokens and personal paths.
 
