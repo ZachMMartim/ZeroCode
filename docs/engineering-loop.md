@@ -15,6 +15,16 @@ Follow the [roadmap](../ROADMAP.md) and [Phase 1 release evidence](phase-1.md#re
 
 Advance the earliest unblocked criterion. A pending live check must stay open while independent synthetic work continues. For user-visible changes, include reproducible keyboard steps and wide and narrow output. The [desktop backlog](phase-2.md) (#17–#20) is outside this loop.
 
+## Keep the application independent of SQLite
+
+Use SQLite for Phase 1. When a session needs persistence, open the SQLite ledger and pass it to the controller through [RunStore](../src/ledger.rs). Keep the offline demo in memory. Add small interfaces for new features as needed. A future PostgreSQL implementation must meet the same behavior and error contracts.
+
+- Keep SQL, migrations, connection settings, driver errors and transaction details in the storage implementation and its tests.
+- Give the controller operations that express a decision. For example, `claim_writer` must commit the reservation and event together. Only `Claim::Reserved` permits a launch. Keep provider calls outside transactions.
+- Test controller decisions without a database. Run the [shared behavior tests](../tests/run_store.rs) against SQLite and any future implementation. Test rollback, restart and concurrent access with the real database.
+
+For each storage PR, the independent reviewer must request changes if driver types reach application code or if a change weakens these guarantees.
+
 ## One pass
 
 1. **Reconcile.** Inspect the working tree, issue state, open PRs, CI and review feedback. Preserve unrelated changes. Resume an existing branch before opening another for the same behavior. Fix regressions before starting new work. Skip unrelated dependency PRs.
