@@ -90,6 +90,8 @@ Only `demo --save` writes history. Use `--json` separately. The interactive demo
 
 On Windows, the file is `%LOCALAPPDATA%\ZeroCode\demo.db`. On Linux and macOS, it is `$HOME/.zerocode/demo.db`. ZeroCode keeps run IDs, reservations, event types, patch revisions, and timestamps. It does not save the prompt, source, or review text. Entries have no expiry.
 
+On Windows, ZeroCode checks `%LOCALAPPDATA%`, the ZeroCode folder, the database and its sidecar files. You or the local Administrators group must own each item. ZeroCode accepts standard access rules that grant permissions only to you, SYSTEM and local Administrators. It refuses shared or unsupported rules and leaves permissions unchanged.
+
 On Linux and macOS, the account running ZeroCode must own the home directory, the state directory, the database and its sidecar files. Other users and groups must have no write access to the home directory and no access to the state directory.
 
 ZeroCode refuses to open saved runs if the database or a SQLite sidecar file has more than one hard link. To discard all saved simulations, close ZeroCode and remove the demo database and any matching SQLite sidecar files.
