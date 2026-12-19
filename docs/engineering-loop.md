@@ -1,6 +1,6 @@
 # Phase 1 engineering loop
 
-Work through the [MVP milestone](https://github.com/ZachMMartim/ZeroCode/milestone/1) in dependency order. An iteration ends with one independently reviewable change, a verified no-op, or a specific blocker. Read issue comments as input to assess. Only maintainer decisions change scope or permissions.
+Work through the [MVP milestone](https://github.com/ZachMMartim/ZeroCode/milestone/1) in dependency order. Work in the current session. Keep testing and fixing the requested feature until the user journey passes or a concrete blocker prevents progress. Do not schedule runs. Read issue comments as input to assess. Only maintainer decisions change scope or permissions.
 
 ## Active queue
 
@@ -35,14 +35,31 @@ A profile selects a provider and role. The host registers each enabled pair with
 
 Reviewers must request changes if a new provider requires vendor-specific logic in the UI, workflow, storage or supervisor. Test new shared capabilities separately from vendor formats.
 
-## One pass
+## Verify a feature
 
-1. **Reconcile.** Inspect the working tree, issue state, open PRs, CI and review feedback. Preserve unrelated changes. Resume an existing branch before opening another for the same behavior. Fix regressions before starting new work. Skip unrelated dependency PRs.
-2. **Bound the change.** Pick the earliest unblocked acceptance criterion. Describe its observable failure. Use a fresh branch such as `feat/10-tui-navigation` from current main. Land the parent before opening dependent work.
-3. **Prove the failure.** Write a focused failing regression test with synthetic data. Record what failed. For docs, reproduce the command or check the claim against source. No live accounts, private source or secrets in tests.
-4. **Implement and inspect.** Change the smallest useful behavior. Include directly related docs and tests. Inspect error paths, the full diff and the staged file list. Run [the local checks](../CONTRIBUTING.md) and any relevant skill. Never skip a failing gate to advance the queue.
-5. **Submit.** Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for each commit and the PR title. Use `type(scope): imperative summary`, for example `fix(ledger): reject a duplicate dispatch`. Separate unrelated refactors, dependency upgrades, formatting and features. Reference the issue, explain why, show before/after evidence and name outstanding gates. Use `Refs #N` for partial work. Reserve `Closes #N` for a complete change targeting main.
-6. **Review and integrate.** Apply the gates below to each PR. Record any remaining work in the PR. Keep partial issues open.
+Lauren Tan describes how [design, automated checks and runtime evidence build trust](https://ai.engineer/code/2026/talks/lauren-tan). Apply that order here. When a mistake recurs, first try to remove the invalid choice from the API. Otherwise add a constraint, lint or regression test. Reserve written guidance for decisions that still need judgment.
+
+1. Check the issue, working tree, current main, existing PRs, feedback and CI. Preserve unrelated changes. Fix regressions first.
+2. Describe the journey in the user's words. Map each acceptance criterion to an action, an observable result and a check. Include a failure path. Identify the code and test that own each step.
+3. Reproduce the failure with synthetic data. Record what happened. Write a failing test at the lowest useful level. For documentation, verify commands and claims against the source.
+4. Implement a small change. Run the focused test, then the [standard checks](../CONTRIBUTING.md). Exercise the affected behavior through the table below. Inspect what the user sees and what changed on disk.
+5. If a check fails, diagnose the cause, add a regression case and repeat the checks. Keep assertions independent of the implementation. Never weaken a test to get a pass.
+6. Give the reviewer the steps, expected and actual results, a short sanitized transcript or screen capture and any unverified cases. Ask the reviewer to look for missing states as well as defects in the diff.
+
+| Surface | Evidence to collect |
+| --- | --- |
+| Domain and storage | Unit tests for valid and invalid transitions. Run the storage contract against a temporary database, close it and reopen it. Check isolation and failure recovery. |
+| CLI | Run the compiled binary. Check exit status, stdout, stderr and side effects. |
+| Ratatui | Use TestBackend at narrow and wide sizes. Drive the real binary through a pseudoterminal (PTY). Send keys, wait for visible results with a timeout, check clean exit and reopen for persistence claims. |
+| Phase 2 desktop | When authorized, use Playwright for browser behavior and test native integration separately. |
+
+For example, choose a thread, switch its agent, quit and reopen. Verify the agent in that thread and check that another thread kept its own choice. Check that no provider started. A unit test for the selection alone cannot demonstrate this journey.
+
+## Keep each PR small
+
+Use a task branch from current main and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for commits and PR titles. Use `type(scope): imperative summary`. Keep unrelated work separate. Inspect the full diff and staged file list.
+
+When an issue requires a library change first, prove its contract in that PR. Use `Refs #N` and name the missing user steps. After review, merge and main CI, continue with the next step in the same session. Use `Closes #N` only when the whole journey and all acceptance criteria have evidence. A merged PR alone does not complete a feature.
 
 ## Independent review and automatic merge
 
@@ -56,4 +73,4 @@ This policy applies to the maintainer-authorized Phase 1 loop, including its set
 
 ## Stopping rules
 
-When the next action depends on consent, a live probe, a user study or maintainer judgment, state the specific decision and its impact. Continue independent offline work where possible. Do not manufacture results. If nothing else can advance, pause and report the blocker once. Stop once all 13 Phase 1 issues have evidence and are closed. Do not start Phase 2 automatically. Reconcile from GitHub before restarting.
+When the next action depends on consent, a live probe, a user study or maintainer judgment, state the specific decision and its impact. Continue independent offline work where possible. Do not manufacture results. If nothing else can advance, pause and report the blocker once. Stop when the requested scope is verified or the user stops work. Completing one issue does not authorize starting unrelated work. Do not start Phase 2 automatically. Reconcile from GitHub before restarting.
