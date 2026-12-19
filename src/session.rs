@@ -25,6 +25,8 @@ pub struct Thread {
 pub enum SessionError {
     #[error("this ID is already in use")]
     DuplicateId,
+    #[error("cannot read or save the workspace")]
+    Storage,
     #[error("project not found")]
     MissingProject,
     #[error("thread not found in this project")]
@@ -51,6 +53,22 @@ fn insert<K: Ord, V>(map: &mut BTreeMap<K, V>, id: K, value: V) -> Result<(), Se
 }
 
 impl Sessions {
+    pub fn project_ids(&self) -> impl Iterator<Item = ProjectId> + '_ {
+        self.projects.keys().copied()
+    }
+
+    pub fn thread_ids(&self, project: ProjectId) -> impl Iterator<Item = ThreadId> + '_ {
+        self.threads
+            .iter()
+            .filter_map(move |(&id, (owner, _))| (*owner == project).then_some(id))
+    }
+
+    pub fn profile_ids(&self, project: ProjectId) -> impl Iterator<Item = ProfileId> + '_ {
+        self.profiles
+            .iter()
+            .filter_map(move |(&id, (owner, _))| (*owner == project).then_some(id))
+    }
+
     pub fn add_project(&mut self, id: ProjectId, name: String) -> Result<(), SessionError> {
         insert(&mut self.projects, id, name)
     }
@@ -129,4 +147,30 @@ impl Sessions {
             _ => Err(SessionError::MissingThread),
         }
     }
+}
+
+/// Each write changes one record. A read returns a consistent view of the workspace.
+/// Saved agent choices are preferences only. They do not resume or authorize a turn.
+pub trait SessionStore {
+    fn sessions(&self) -> Result<Sessions, SessionError>;
+    fn add_project(&mut self, id: ProjectId, name: &str) -> Result<(), SessionError>;
+    fn rename_project(&mut self, id: ProjectId, name: &str) -> Result<(), SessionError>;
+    fn add_thread(
+        &mut self,
+        project: ProjectId,
+        id: ThreadId,
+        title: &str,
+    ) -> Result<(), SessionError>;
+    fn add_profile(
+        &mut self,
+        project: ProjectId,
+        id: ProfileId,
+        profile: &Profile,
+    ) -> Result<(), SessionError>;
+    fn select_agent(
+        &mut self,
+        project: ProjectId,
+        thread: ThreadId,
+        profile: ProfileId,
+    ) -> Result<(), SessionError>;
 }

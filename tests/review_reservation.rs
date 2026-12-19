@@ -119,7 +119,7 @@ fn upgrade_keeps_legacy_transfers_without_inventing_a_reservation() {
     assert_eq!(
         sql.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        4
+        5
     );
     assert_eq!(
         sql.query_row("SELECT count(*) FROM attempts", [], |r| r.get::<_, i64>(0))
