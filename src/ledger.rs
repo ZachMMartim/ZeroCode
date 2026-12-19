@@ -1,6 +1,7 @@
 //! Durable writer admission. A recorded intent survives a crash before launch.
 //! No process, provider payload, or secret enters this module.
 
+use crate::workflow::{Event, State};
 mod sqlite;
 
 pub use sqlite::{Ledger, OpenError};
@@ -35,6 +36,7 @@ pub enum DispatchState {
     Ready,
     /// The child may or may not have started. Never retry automatically.
     NeedsReconciliation,
+    ProposalRecorded,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,16 +50,79 @@ pub enum Claim {
 pub enum StoreError {
     #[error("run not found")]
     RunNotFound,
+    #[error("the run changed since the last read")]
+    StaleRevision,
+    #[error("the event does not match the workflow state or patch")]
+    InvalidTransition,
     #[error("the ledger operation failed")]
     Storage,
 }
 
 /// The controller decides whether to launch a writer. The store records intent.
 pub trait RunStore {
+    fn history(&self, run: RunId) -> Result<History, StoreError>;
+    fn record(&mut self, run: RunId, expected: i64, event: Event) -> Result<(), StoreError>;
     fn create_run(&self) -> Result<RunId, StoreError>;
     fn writer_state(&self, run: RunId) -> Result<DispatchState, StoreError>;
 
     /// Commit the reservation and its event together before returning Reserved.
     /// A duplicate or an error never authorizes a launch.
     fn claim_writer(&mut self, run: RunId) -> Result<Claim, StoreError>;
+}
+
+/// Revision one records dispatch intent. Later revisions record workflow events.
+/// Replaying a transfer decision never grants permission to send another request.
+#[derive(Default)]
+pub struct History {
+    state: Option<State>,
+    events: Vec<Event>,
+}
+
+impl History {
+    pub fn revision(&self) -> i64 {
+        i64::from(self.state.is_some()) + self.events.len() as i64
+    }
+
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// None means no writer reservation exists.
+    pub fn state(&self) -> Option<State> {
+        self.state
+    }
+
+    fn advance(&mut self, event: Event) -> Result<(), StoreError> {
+        let state = self.state.ok_or(StoreError::InvalidTransition)?;
+        self.state = Some(
+            state
+                .apply(event)
+                .map_err(|_| StoreError::InvalidTransition)?,
+        );
+        self.events.push(event);
+        Ok(())
+    }
+
+    fn writer_state(&self) -> DispatchState {
+        match (self.state, self.events.first()) {
+            (None, _) => DispatchState::Ready,
+            (_, Some(Event::Proposed(_))) => DispatchState::ProposalRecorded,
+            _ => DispatchState::NeedsReconciliation,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cancellation_alone_cannot_confirm_a_writer_stopped() {
+        let mut history = History {
+            state: Some(State::Writing),
+            events: vec![],
+        };
+        history.advance(Event::Cancel).unwrap();
+        assert_eq!(history.writer_state(), DispatchState::NeedsReconciliation);
+        assert_eq!(history.state(), Some(State::Cancelled));
+    }
 }
