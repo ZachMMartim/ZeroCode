@@ -25,6 +25,10 @@ pub struct Thread {
 pub enum SessionError {
     #[error("this ID is already in use")]
     DuplicateId,
+    #[error("resolve the interrupted turn before deleting this project")]
+    Interrupted,
+    #[error("choose a local Git worktree root")]
+    InvalidWorktree,
     #[error("cannot read or save the workspace")]
     Storage,
     #[error("project not found")]
@@ -37,6 +41,7 @@ pub enum SessionError {
 
 #[derive(Default)]
 pub struct Sessions {
+    pub(crate) retired_through: Option<u64>,
     focus: Option<(ProjectId, Option<ThreadId>)>,
     projects: BTreeMap<ProjectId, String>,
     threads: BTreeMap<ThreadId, (ProjectId, Thread)>,
@@ -74,6 +79,7 @@ impl Sessions {
 
     pub fn next_id(&self) -> Result<u64, SessionError> {
         [
+            self.retired_through,
             self.projects.keys().next_back().map(|id| id.0),
             self.threads.keys().next_back().map(|id| id.0),
             self.profiles.keys().next_back().map(|id| id.0),

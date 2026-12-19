@@ -1,4 +1,7 @@
+mod conversation;
 mod history;
+mod project;
+mod recovery;
 mod sessions;
 use super::{Claim, DispatchState, Event, History, Role, RunId, RunStore, State, StoreError};
 use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
@@ -64,8 +67,8 @@ impl Ledger {
                 }
                 tx.execute_batch(include_str!("../../migrations/001_dispatch.sql"))?;
             }
-            (1..=6, 0x5A434F44) => (),
-            (0..=6, _) => return Err(OpenError::WrongDatabase),
+            (1..=7, 0x5A434F44) => (),
+            (0..=7, _) => return Err(OpenError::WrongDatabase),
             _ => return Err(OpenError::UnsupportedVersion(version)),
         }
         if initialize && version < 2 {
@@ -82,6 +85,11 @@ impl Ledger {
         }
         if initialize && version < 6 {
             tx.execute_batch(include_str!("../../migrations/006_focus.sql"))?;
+        }
+        if initialize && version < 7 {
+            tx.execute_batch(include_str!("../../migrations/007_conversation.sql"))?;
+            tx.execute_batch(include_str!("../../migrations/007_recovery.sql"))?;
+            tx.execute_batch(include_str!("../../migrations/007_projects.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db))
