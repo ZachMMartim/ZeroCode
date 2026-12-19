@@ -133,3 +133,16 @@ fn discover_saved_ids_without_matching_names() {
     assert!(sessions.profile_ids(ProjectId(2)).eq([ProfileId(2)]));
     assert!(sessions.profile_ids(ProjectId(99)).next().is_none());
 }
+
+#[test]
+fn a_foreign_thread_cannot_replace_the_current_selection() {
+    let mut sessions = workspace();
+    assert_eq!(sessions.focus(), None);
+    sessions.set_focus(ProjectId(1), Some(ThreadId(1))).unwrap();
+    assert_eq!(
+        sessions.set_focus(ProjectId(1), Some(ThreadId(2))),
+        Err(SessionError::MissingThread)
+    );
+    assert_eq!(sessions.focus(), Some((ProjectId(1), Some(ThreadId(1)))));
+    assert_eq!(sessions.next_id(), Ok(3));
+}

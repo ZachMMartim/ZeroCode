@@ -189,3 +189,51 @@ fn invalid_saved_selection_blocks_restore_instead_of_choosing_another_profile() 
     let db = Ledger::open_existing(&path).unwrap();
     assert!(matches!(db.sessions(), Err(SessionError::MissingProfile)));
 }
+
+#[test]
+fn a_failed_assignment_rolls_back_the_new_profile_and_preserves_focus() {
+    use zerocode::session::NewItem;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    let mut db = Ledger::open(&path).unwrap();
+    populate(&mut db);
+    db.set_focus(FIRST, Some(ThreadId(2))).unwrap();
+    assert!(db.set_focus(FIRST, Some(ThreadId(3))).is_err());
+    assert_eq!(
+        db.create_selected(NewItem::Agent(
+            FIRST,
+            ThreadId(3),
+            ProfileId(99),
+            profile(Role::Worker)
+        )),
+        Err(SessionError::MissingThread)
+    );
+    drop(db);
+    let data = Ledger::open_existing(&path).unwrap().sessions().unwrap();
+    assert_eq!(data.focus(), Some((FIRST, Some(ThreadId(2)))));
+    assert!(data.profile(FIRST, ProfileId(99)).is_err());
+}
+
+#[test]
+fn a_schema_five_workspace_opens_without_inventing_focus() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("workspace.db");
+    populate(&mut Ledger::open(&path).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE workspace_focus; DROP INDEX thread_owner; PRAGMA user_version = 5;",
+        )
+        .unwrap();
+    let old = Ledger::open_existing(&path).unwrap();
+    verify(&old);
+    assert_eq!(old.sessions().unwrap().focus(), None);
+    drop(old);
+    let mut db = Ledger::open(&path).unwrap();
+    verify(&db);
+    db.set_focus(SECOND, Some(ThreadId(4))).unwrap();
+    assert_eq!(
+        db.sessions().unwrap().focus(),
+        Some((SECOND, Some(ThreadId(4))))
+    );
+}

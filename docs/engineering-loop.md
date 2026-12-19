@@ -53,6 +53,8 @@ Lauren Tan describes how [design, automated checks and runtime evidence build tr
 | Ratatui | Use TestBackend at narrow and wide sizes. Drive the real binary through a pseudoterminal (PTY). Send keys, wait for visible results with a timeout, check clean exit and reopen for persistence claims. |
 | Phase 2 desktop | When authorized, use Playwright for browser behavior and test native integration separately. |
 
+Run `cargo test --locked --test saved_demo keyboard_workspace -- --nocapture` to see the [terminal driver](../tests/saved_demo/terminal.rs) open a private fixture at 40×10 and 120×32. It launches the binary three times. Add new journeys to the driver as the workspace grows.
+
 For example, choose a thread, switch its agent, quit and reopen. Verify the agent in that thread and check that another thread kept its own choice. Check that no provider started. A unit test for the selection alone cannot demonstrate this journey.
 
 ## Keep each PR small

@@ -1,8 +1,9 @@
-//! Interactive navigation around a static project. No provider or project access.
+//! Local workspace, static demo and read-only run inspection.
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use std::io::{self, IsTerminal, Write};
 
 mod composer;
+pub(crate) mod local;
 mod timeline;
 mod view;
 

@@ -1,4 +1,4 @@
-//! Only the explicit offline save and show commands open this database.
+//! Open private state only on explicit requests.
 use std::{env, fs, io, path::PathBuf, process::ExitCode};
 use zerocode::{
     demo::save,
@@ -51,7 +51,7 @@ impl UnixEntry {
     }
 }
 
-fn database_path(create: bool) -> io::Result<PathBuf> {
+fn database_path(create: bool, name: &str) -> io::Result<PathBuf> {
     let (variable, folder) = if cfg!(windows) {
         ("LOCALAPPDATA", "ZeroCode")
     } else {
@@ -97,8 +97,8 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
     UnixEntry::StateDirectory.check(&meta)?;
     #[cfg(windows)]
     access.directory(&dir)?;
-    for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
-        let path = dir.join(name);
+    for suffix in ["", "-journal", "-wal", "-shm"] {
+        let path = dir.join(format!("{name}{suffix}"));
         match path.symlink_metadata() {
             Ok(meta) if linked(&meta) || !meta.is_file() => return Err(denied.into()),
             #[cfg(unix)]
@@ -113,11 +113,33 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
             _ => {}
         }
     }
-    Ok(dir.join("demo.db"))
+    Ok(dir.join(name))
+}
+
+pub fn workspace() -> io::Result<ExitCode> {
+    let interactive = crate::tui::interactive();
+    let result = database_path(interactive, "workspace.db").and_then(|path| {
+        let mut store = if interactive {
+            Ledger::open(&path)
+        } else {
+            Ledger::open_existing(&path)
+        }
+        .map_err(|_| io::Error::other("storage"))?;
+        crate::tui::local::run(&mut store, interactive)
+    });
+    match result {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(_) => {
+            eprintln!(
+                "Cannot open the local workspace. Check permissions or start in a terminal first."
+            );
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }
 
 fn open(create: bool) -> Result<Ledger, StoreError> {
-    let path = database_path(create).map_err(|_| StoreError::Storage)?;
+    let path = database_path(create, "demo.db").map_err(|_| StoreError::Storage)?;
     if create {
         Ledger::open(&path)
     } else {
