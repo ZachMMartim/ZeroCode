@@ -2,20 +2,21 @@ use super::*;
 use crate::workflow::{Revision, Verdict};
 
 pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
-    let (revision, writer, reviewer): (i64, Option<i64>, Option<i64>) = db.query_row(
-        "SELECT runs.revision, w.id, r.id FROM runs
-         LEFT JOIN attempts w ON w.run_id = runs.id AND w.role = 'writer'
+    let (revision, first, reviewer, role): (i64, Option<i64>, Option<i64>, Option<String>) = db
+        .query_row(
+            "SELECT runs.revision, w.id, r.id, w.role FROM runs
+         LEFT JOIN attempts w ON w.run_id = runs.id AND w.role <> 'reviewer'
          LEFT JOIN attempts r ON r.run_id = runs.id AND r.role = 'reviewer'
          WHERE runs.id = ?1",
-        [run.0],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
+            [run.0],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
     let version: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let sql = match version {
         1 => {
             "SELECT sequence, attempt_id, kind, NULL FROM events WHERE run_id = ?1 ORDER BY sequence"
         }
-        2 | 3 => {
+        2..=4 => {
             "SELECT sequence, attempt_id, kind, patch_revision FROM events WHERE run_id = ?1 ORDER BY sequence"
         }
         _ => return Err(StoreError::Storage),
@@ -34,11 +35,17 @@ pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
             return Err(StoreError::Storage);
         }
         if sequence == 1 {
-            if writer.is_none() || writer != attempt || kind != "dispatch_intent" || patch.is_some()
-            {
+            if first.is_none() || first != attempt || kind != "dispatch_intent" || patch.is_some() {
                 return Err(StoreError::Storage);
             }
-            history.state = Some(State::Writing);
+            let initial = match role.as_deref() {
+                Some("writer") => Role::Worker,
+                Some("coordinator") => Role::Coordinator,
+                Some("consultant") => Role::Consultant,
+                _ => return Err(StoreError::Storage),
+            };
+            history.initial = Some(initial);
+            history.state = Some(State::initial(initial).ok_or(StoreError::Storage)?);
             continue;
         }
         if kind == "review_reserved" {
@@ -54,6 +61,7 @@ pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
             ("transfer_allowed" | "review_reserved", Some(id)) => Event::TransferAllowed(id),
             ("changes_requested", Some(id)) => Event::Reported(id, Verdict::ChangesRequested),
             ("no_findings", Some(id)) => Event::Reported(id, Verdict::NoFindings),
+            ("reply_received", None) => Event::ReplyReceived,
             ("cancel", None) => Event::Cancel,
             _ => return Err(StoreError::Storage),
         };
@@ -61,7 +69,7 @@ pub(super) fn load(db: &Connection, run: RunId) -> Result<History, StoreError> {
     }
     if reviewer.is_some() != history.reviewer_reserved
         || revision != history.revision()
-        || writer.is_some() != history.state.is_some()
+        || first.is_some() != history.state.is_some()
     {
         return Err(StoreError::Storage);
     }
@@ -87,6 +95,7 @@ pub(super) fn append(
             ("changes_requested", Some(id.0.to_be_bytes()))
         }
         Event::Reported(id, Verdict::NoFindings) => ("no_findings", Some(id.0.to_be_bytes())),
+        Event::ReplyReceived => ("reply_received", None),
         Event::Cancel => ("cancel", None),
     };
     let changed = tx.execute(

@@ -1,4 +1,4 @@
-//! Pure transitions for one proposal and its independent review.
+//! Pure transitions for a proposal, review, or standalone reply.
 //! The host assigns revisions and supplies consent. Provider text never enters this API.
 
 use serde::Serialize;
@@ -17,6 +17,8 @@ pub enum Verdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     Writing,
+    Responding,
+    Answered,
     AwaitingConsent(Revision),
     Reviewing(Revision),
     Reviewed(Revision, Verdict),
@@ -29,6 +31,7 @@ pub enum Event {
     TransferAllowed(Revision),
     Reported(Revision, Verdict),
     Cancel,
+    ReplyReceived,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,19 +41,29 @@ pub enum Rejection {
 }
 
 impl State {
+    pub fn initial(role: crate::provider::Role) -> Option<Self> {
+        use crate::provider::Role;
+        match role {
+            Role::Worker => Some(Self::Writing),
+            Role::Consultant | Role::Coordinator => Some(Self::Responding),
+            Role::Reviewer => None,
+        }
+    }
+
     /// The caller checks the source of each event before applying these ordering rules.
     pub fn apply(self, event: Event) -> Result<Self, Rejection> {
         use Event::*;
         use State::*;
 
         match (self, event) {
+            (Responding, ReplyReceived) => Ok(Answered),
             (Writing, Proposed(id)) => Ok(AwaitingConsent(id)),
             (AwaitingConsent(id), TransferAllowed(seen)) if id == seen => Ok(Reviewing(id)),
             (Reviewing(id), Reported(seen, verdict)) if id == seen => Ok(Reviewed(id, verdict)),
             (AwaitingConsent(_), TransferAllowed(_)) | (Reviewing(_), Reported(_, _)) => {
                 Err(Rejection::StaleRevision)
             }
-            (Writing | AwaitingConsent(_) | Reviewing(_), Cancel) => Ok(Cancelled),
+            (Responding | Writing | AwaitingConsent(_) | Reviewing(_), Cancel) => Ok(Cancelled),
             _ => Err(Rejection::WrongStage),
         }
     }
@@ -62,6 +75,17 @@ mod tests {
 
     const PATCH: Revision = Revision(1);
     const OTHER: Revision = Revision(2);
+
+    #[test]
+    fn a_standalone_reply_cannot_propose_edits_or_authorize_review() {
+        assert_eq!(Responding.apply(Proposed(PATCH)), Err(WrongStage));
+        assert_eq!(Responding.apply(TransferAllowed(PATCH)), Err(WrongStage));
+        assert_eq!(Writing.apply(ReplyReceived), Err(WrongStage));
+        assert_eq!(Responding.apply(ReplyReceived), Ok(Answered));
+        assert_eq!(Answered.apply(ReplyReceived), Err(WrongStage));
+        assert_eq!(Responding.apply(Cancel), Ok(Cancelled));
+        assert_eq!(Cancelled.apply(ReplyReceived), Err(WrongStage));
+    }
 
     #[test]
     fn review_cannot_skip_or_reuse_transfer_consent() {
@@ -97,6 +121,7 @@ mod tests {
                 TransferAllowed(PATCH),
                 Reported(PATCH, verdict),
                 Cancel,
+                ReplyReceived,
             ] {
                 assert_eq!(done.apply(event), Err(WrongStage));
             }

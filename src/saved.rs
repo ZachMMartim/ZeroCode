@@ -129,12 +129,23 @@ pub fn show(id: RunId, interactive: bool) -> io::Result<ExitCode> {
 pub(crate) fn outcome(history: &History) -> &'static str {
     match history.state() {
         None => "No writer reservation",
-        Some(State::Writing) => "Interrupted. Usage unknown.",
+        Some(State::Writing | State::Responding) => "Interrupted. Usage unknown.",
+        Some(State::Answered) => "Reply received",
         Some(State::AwaitingConsent(_)) => "Waiting for transfer consent",
         Some(State::Reviewing(_)) => "Review incomplete. Usage unknown.",
         Some(State::Reviewed(_, Verdict::NoFindings)) => "Awaiting human review",
         Some(State::Reviewed(_, Verdict::ChangesRequested)) => "Changes requested",
         Some(State::Cancelled) => "Cancelled. Cleanup unconfirmed.",
+    }
+}
+
+pub(crate) fn initial_label(role: zerocode::provider::Role) -> &'static str {
+    use zerocode::provider::Role;
+    match role {
+        Role::Worker => "Writer reserved",
+        Role::Coordinator => "Coordinator reserved",
+        Role::Consultant => "Consultant reserved",
+        Role::Reviewer => "Reviewer reserved",
     }
 }
 
@@ -144,6 +155,7 @@ pub(crate) fn step_label(event: &Event) -> &'static str {
         Event::TransferAllowed(_) => "Simulated transfer allowed",
         Event::Reported(_, Verdict::NoFindings) => "Reviewer found no issues",
         Event::Reported(_, Verdict::ChangesRequested) => "Reviewer requested changes",
+        Event::ReplyReceived => "Reply received",
         Event::Cancel => "Cancellation recorded",
     }
 }
@@ -151,8 +163,8 @@ pub(crate) fn step_label(event: &Event) -> &'static str {
 fn render(mut out: impl io::Write, id: RunId, history: &History) -> io::Result<()> {
     let outcome = outcome(history);
     writeln!(out, "{outcome}\nOffline demo / run {id}\n")?;
-    if history.state().is_some() {
-        writeln!(out, "01  Writer reserved")?;
+    if let Some(role) = history.initial_role() {
+        writeln!(out, "01  {}", initial_label(role))?;
     }
     for (index, event) in history.events().iter().enumerate() {
         let step = step_label(event);

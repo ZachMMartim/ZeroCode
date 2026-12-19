@@ -1,6 +1,7 @@
 //! Durable turn reservations. A recorded intent survives a crash before launch.
 //! No process, provider payload, or secret enters this module.
 
+use crate::provider::Role;
 use crate::workflow::{Event, State};
 mod sqlite;
 
@@ -37,6 +38,7 @@ pub enum DispatchState {
     /// The child may or may not have started. Never retry automatically.
     NeedsReconciliation,
     ProposalRecorded,
+    NotAssigned,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +69,9 @@ pub trait RunStore {
     fn create_run(&self) -> Result<RunId, StoreError>;
     fn writer_state(&self, run: RunId) -> Result<DispatchState, StoreError>;
 
+    /// Reserve the first turn once. Reviewers enter only through a transfer.
+    fn claim_initial(&mut self, run: RunId, role: Role) -> Result<Claim, StoreError>;
+
     /// Commit the reservation and its event together before returning Reserved.
     /// A duplicate or an error never authorizes a launch.
     fn claim_writer(&mut self, run: RunId) -> Result<Claim, StoreError>;
@@ -82,6 +87,7 @@ pub enum ReviewReservation {
 /// Replaying a transfer decision never grants permission to send another request.
 #[derive(Default)]
 pub struct History {
+    initial: Option<Role>,
     reviewer_reserved: bool,
     state: Option<State>,
     events: Vec<Event>,
@@ -104,7 +110,11 @@ impl History {
         &self.events
     }
 
-    /// None means no writer reservation exists.
+    pub fn initial_role(&self) -> Option<Role> {
+        self.initial
+    }
+
+    /// None means no initial reservation exists.
     pub fn state(&self) -> Option<State> {
         self.state
     }
@@ -121,6 +131,9 @@ impl History {
     }
 
     fn writer_state(&self) -> DispatchState {
+        if matches!(self.initial, Some(Role::Consultant | Role::Coordinator)) {
+            return DispatchState::NotAssigned;
+        }
         match (self.state, self.events.first()) {
             (None, _) => DispatchState::Ready,
             (_, Some(Event::Proposed(_))) => DispatchState::ProposalRecorded,
@@ -134,9 +147,11 @@ mod tests {
     use super::*;
     #[test]
     fn a_reviewer_reservation_stays_uncertain_after_cancellation() {
+        use crate::provider::Role;
         use crate::workflow::Revision;
         let mut history = History {
             state: Some(State::Reviewing(Revision(1))),
+            initial: Some(Role::Worker),
             reviewer_reserved: true,
             events: vec![
                 Event::Proposed(Revision(1)),
@@ -155,6 +170,7 @@ mod tests {
     fn cancellation_alone_cannot_confirm_a_writer_stopped() {
         let mut history = History {
             state: Some(State::Writing),
+            initial: Some(Role::Worker),
             reviewer_reserved: false,
             events: vec![],
         };
