@@ -22,3 +22,6 @@ tempfile = { version = "3.27.0", default-features = false }
 
 [target."cfg(windows)".dependencies]
 winapi-util = "0.1.11"
+
+[target."cfg(unix)".dependencies]
+rustix = { version = "1.1.6", features = ["process"] }

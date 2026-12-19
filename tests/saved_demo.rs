@@ -2,8 +2,17 @@ use std::{
     path::Path,
     process::{Command, Output, Stdio},
 };
-use tempfile::tempdir;
 use zerocode::ledger::{Claim, Ledger};
+
+fn private_home() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    dir
+}
 
 fn run(root: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_zerocode"))
@@ -27,7 +36,7 @@ fn directory(root: &Path) -> std::path::PathBuf {
 
 #[test]
 fn ordinary_demos_and_failed_lookups_never_create_state() {
-    let root = tempdir().unwrap();
+    let root = private_home();
     for args in [
         &["demo"][..],
         &["demo", "--json"],
@@ -59,7 +68,7 @@ fn ordinary_demos_and_failed_lookups_never_create_state() {
 
 #[test]
 fn both_verdicts_survive_restart_without_storing_task_text() {
-    let root = tempdir().unwrap();
+    let root = private_home();
     for (id, args, verdict) in [
         ("1", &["demo", "--save"][..], "Awaiting human review"),
         (
@@ -121,7 +130,7 @@ fn both_verdicts_survive_restart_without_storing_task_text() {
 
 #[test]
 fn refuse_project_storage_and_relative_roots() {
-    let root = tempdir().unwrap();
+    let root = private_home();
     std::fs::create_dir(root.path().join(".git")).unwrap();
     for path in [root.path(), Path::new("relative")] {
         assert_eq!(run(path, &["demo", "--save"]).status.code(), Some(1));
@@ -137,7 +146,7 @@ fn refuse_project_storage_and_relative_roots() {
 #[test]
 fn refuse_shared_directories_and_links() {
     use std::os::unix::fs::{PermissionsExt, symlink};
-    let root = tempdir().unwrap();
+    let root = private_home();
     let dir = directory(root.path());
     std::fs::create_dir(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -152,7 +161,7 @@ fn refuse_shared_directories_and_links() {
 #[test]
 fn show_names_the_coordinator_without_inventing_a_writer() {
     use zerocode::{ledger::RunStore, provider::Role, workflow::Event};
-    let root = tempdir().unwrap();
+    let root = private_home();
     assert!(run(root.path(), &["demo", "--save"]).status.success());
     let mut ledger = Ledger::open(&directory(root.path()).join("demo.db")).unwrap();
     let id = ledger.create_run().unwrap();
@@ -173,7 +182,7 @@ fn show_names_the_coordinator_without_inventing_a_writer() {
 #[test]
 fn refuse_hard_links_before_opening_saved_runs() {
     for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
-        let root = tempdir().unwrap();
+        let root = private_home();
         assert!(run(root.path(), &["demo", "--save"]).status.success());
         let dir = directory(root.path());
         let db = dir.join("demo.db");
@@ -198,4 +207,36 @@ fn refuse_hard_links_before_opening_saved_runs() {
             assert_eq!(std::fs::read(&alias).unwrap(), linked);
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn refuse_writable_home_before_creating_or_reading_state() {
+    use std::os::unix::fs::PermissionsExt;
+    let outer = private_home();
+    let root = tempfile::tempdir_in(outer.path()).unwrap();
+    let set_mode = |mode| {
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set_mode(0o775);
+    assert_eq!(run(root.path(), &["demo", "--save"]).status.code(), Some(1));
+    assert!(!directory(root.path()).exists());
+
+    set_mode(0o755);
+    assert!(run(root.path(), &["demo", "--save"]).status.success());
+    let path = directory(root.path()).join("demo.db");
+    let before = std::fs::read(&path).unwrap();
+    set_mode(0o757);
+    for args in [
+        &["show", "1"][..],
+        &["tui", "--show", "1"],
+        &["demo", "--save"],
+    ] {
+        let result = run(root.path(), args);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(result.stdout.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+    set_mode(0o700);
+    assert!(run(root.path(), &["show", "1"]).status.success());
 }
