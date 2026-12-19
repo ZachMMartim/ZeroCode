@@ -4,7 +4,7 @@ A local-first workspace for coordinating coding agents across providers. Built i
 
 Imagine giving Claude Code a task, letting it delegate the implementation to Codex and asking Gemini to check an edge case. The agents can share a question, a scoped handoff or a diff without making you copy conversations between terminals. You decide which code leaves your machine and which edits land.
 
-Try the [offline terminal workspace](#try-the-offline-demo) to browse sample threads, choose an agent, and draft a task. The [roadmap](ROADMAP.md) covers simulated handoffs, live providers, and a desktop client inspired by T3 Code.
+Try the [offline terminal workspace](#try-the-offline-demo) to draft a task, follow a simulated handoff and inspect a proposed change. The [roadmap](ROADMAP.md) covers persistent conversations, live providers and a desktop client inspired by T3 Code.
 
 ## Inside the planned terminal workspace
 
@@ -41,13 +41,16 @@ cargo run --locked --quiet -- tui --demo
 
 Use a terminal with at least 40 columns and 10 rows. If you redirect input or output or set `TERM=dumb`, the demo prints a plain summary.
 
-To preview a task in the Validation thread, follow these steps.
+Try the Validation thread to see why Claude asks Codex to revise a change.
 
 1. Press `n` to start a draft.
 2. Press `Tab` to choose Codex.
 3. Type `Reject blank titles`. Use `Backspace` to delete the last character or `Ctrl+U` to clear the draft.
-4. Press `Enter` to preview the task and its recipient. The demo never sends the task or starts a provider.
-5. Press `Enter` to edit the draft or `Esc` to return to the workspace.
+4. Press `Enter` to preview the task and its recipient. Press `s` to simulate the handoff.
+5. Press `Tab` to inspect the diff. Codex proposes `!title.is_empty()`. Claude points out that three spaces still pass. At 100 columns or more, you can see the handoff and diff side by side.
+6. Press `Esc` to return to the preview. Press `Enter` to edit the draft or `Esc` again to return to the workspace.
+
+Each thread has a preset diff and review. Your draft changes the title and the participants. The demo never sends the draft, starts a provider or changes a file.
 
 Each thread keeps one draft until you quit. Press `n` to resume it. A draft fits up to 64 terminal columns and 256 bytes of UTF-8 text.
 
@@ -76,6 +79,6 @@ The planned integrations use the official Codex, Claude Code and Antigravity CLI
 
 ## Contribute
 
-Start with the [interactive workspace issue](https://github.com/ZachMMartim/ZeroCode/issues/10), [terminal design brief](docs/ux.md) or [Rust architecture](docs/engineering.md). The [contributor guide](CONTRIBUTING.md) covers testing and the [engineering loop](docs/engineering-loop.md) describes independent review and merge checks.
+Start with the [Phase 1 issues](https://github.com/ZachMMartim/ZeroCode/milestone/1), [terminal design brief](docs/ux.md) or [Rust architecture](docs/engineering.md). The [contributor guide](CONTRIBUTING.md) covers testing and the [engineering loop](docs/engineering-loop.md) describes independent review and merge checks.
 
 [MIT license](LICENSE)

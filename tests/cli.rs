@@ -57,6 +57,9 @@ fn redirected_workspace_is_a_linear_demo_without_terminal_control() {
         "Validation",
         "Interrupted",
         "Codex",
+        "Claude  |",
+        "+   !title.is_empty()",
+        "No files changed or providers contacted.",
     ] {
         assert!(text.contains(item), "missing {item}");
     }

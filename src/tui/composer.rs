@@ -7,6 +7,8 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(super) enum Mode {
     Edit,
     Preview,
+    Handoff,
+    Diff,
 }
 
 // Leave room for the prefix, cursor and a wide glyph at the 40-column minimum.
@@ -21,6 +23,12 @@ pub(super) struct Draft {
 }
 
 impl Draft {
+    pub fn sample_participants(&self) -> (&'static str, &'static str) {
+        // Claude reviews for the team. When Claude writes, Gemini reviews.
+        let peer = if self.recipient == 0 { 2 } else { 0 };
+        (AGENTS[self.recipient].name, AGENTS[peer].name)
+    }
+
     pub fn open(&mut self, agent: usize) {
         if self.title.is_empty() {
             self.recipient = agent;
@@ -33,15 +41,18 @@ impl Draft {
         if key.kind == KeyEventKind::Release {
             return Some(mode);
         }
-        if key.kind == KeyEventKind::Press {
-            match key.code {
-                Esc => return None,
-                Enter if mode == Mode::Preview => return Some(Mode::Edit),
-                _ => {}
-            }
-        }
-        if mode == Mode::Preview {
+        if key.kind != KeyEventKind::Press && mode != Mode::Edit {
             return Some(mode);
+        }
+        match (mode, key.code) {
+            (Mode::Handoff | Mode::Diff, Esc) => return Some(Mode::Preview),
+            (Mode::Handoff, Tab | BackTab) => return Some(Mode::Diff),
+            (Mode::Diff, Tab | BackTab) => return Some(Mode::Handoff),
+            (Mode::Preview, Char('s')) if key.modifiers.is_empty() => return Some(Mode::Handoff),
+            (Mode::Preview, Enter) => return Some(Mode::Edit),
+            (_, Esc) if key.kind == KeyEventKind::Press => return None,
+            (Mode::Edit, _) => {}
+            _ => return Some(mode),
         }
         match key.code {
             Enter if key.kind == KeyEventKind::Press => {

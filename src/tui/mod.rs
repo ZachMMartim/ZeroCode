@@ -51,6 +51,32 @@ const AGENTS: &[Entry] = &[
     },
 ];
 
+struct Sample {
+    file: &'static str,
+    before: &'static str,
+    after: &'static str,
+    finding: &'static str,
+    suggestion: &'static str,
+}
+
+// One fixed proposal per thread. Draft text never determines the review.
+const SAMPLES: [Sample; THREADS.len()] = [
+    Sample {
+        file: "src/task.rs",
+        before: "true",
+        after: "!title.is_empty()",
+        finding: "Three spaces still pass.",
+        suggestion: "Trim before checking.",
+    },
+    Sample {
+        file: "CHANGELOG.md",
+        before: "## Unreleased",
+        after: "## 1.0.0",
+        finding: "No release date yet.",
+        suggestion: "Keep it under Unreleased.",
+    },
+];
+
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum Pane {
     #[default]
@@ -86,6 +112,13 @@ struct Workspace {
 }
 
 impl Workspace {
+    fn update(&mut self, event: Event) -> bool {
+        match event {
+            Event::Key(key) => self.handle(key),
+            _ => true,
+        }
+    }
+
     fn selection(&self, pane: Pane) -> usize {
         match pane {
             Pane::Threads => self.thread,
@@ -159,7 +192,12 @@ fn plain(mut out: impl Write) -> io::Result<()> {
             writeln!(out, "    {}. {}", entry.detail, entry.context)?;
         }
     }
-    Ok(())
+    writeln!(out, "\nSample handoff / {}", THREADS[0].name)?;
+    writeln!(
+        out,
+        "{}",
+        zerocode::demo::simulate(zerocode::workflow::Verdict::ChangesRequested)
+    )
 }
 
 pub fn run() -> io::Result<()> {
@@ -176,9 +214,7 @@ pub fn run() -> io::Result<()> {
         let mut state = Workspace::default();
         loop {
             terminal.draw(|frame| view::render(frame, &state, color))?;
-            if let Event::Key(key) = event::read()?
-                && !state.handle(key)
-            {
+            if !state.update(event::read()?) {
                 break Ok(());
             }
         }
