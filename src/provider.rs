@@ -22,7 +22,7 @@ pub enum ProviderEvent {
     Failed,
 }
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, thiserror::Error, PartialEq, Eq)]
 pub enum AdapterError {
     #[error("expected one enabled adapter for this provider and role")]
     Unavailable,
