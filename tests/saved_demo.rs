@@ -169,3 +169,33 @@ fn show_names_the_coordinator_without_inventing_a_writer() {
     assert!(text.contains("02  Reply received"));
     assert!(!text.contains("Writer") && !text.contains("Reviewer"));
 }
+
+#[test]
+fn refuse_hard_links_before_opening_saved_runs() {
+    for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
+        let root = tempdir().unwrap();
+        assert!(run(root.path(), &["demo", "--save"]).status.success());
+        let dir = directory(root.path());
+        let db = dir.join("demo.db");
+        let file = dir.join(name);
+        if file != db {
+            std::fs::write(&file, b"synthetic sidecar").unwrap();
+        }
+        let alias = root.path().join("outside");
+        std::fs::hard_link(&file, &alias).unwrap();
+        let original = std::fs::read(&db).unwrap();
+        let linked = std::fs::read(&alias).unwrap();
+        for args in [
+            &["show", "1"][..],
+            &["tui", "--show", "1"],
+            &["demo", "--save"],
+        ] {
+            let result = run(root.path(), args);
+            assert_eq!(result.status.code(), Some(1), "{name} {args:?}");
+            assert!(result.stdout.is_empty());
+            assert_eq!(std::fs::read(&db).unwrap(), original);
+            assert_eq!(std::fs::read(&file).unwrap(), linked);
+            assert_eq!(std::fs::read(&alias).unwrap(), linked);
+        }
+    }
+}
