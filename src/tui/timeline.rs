@@ -1,6 +1,6 @@
 //! Inspect one immutable ledger snapshot. The viewer has no store or dispatcher.
 use super::{Event, KeyCode, KeyEventKind, KeyModifiers};
-use crate::saved::{outcome, step_label};
+use crate::saved::{initial_label, outcome, step_label};
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin},
@@ -49,12 +49,13 @@ impl Timeline {
             return "No recorded steps.".into();
         }
         if self.selected == 0 {
-            return "Writer turn reserved. Usage unknown.".into();
+            return "Turn reserved. Usage unknown.".into();
         }
         match self.history.events()[self.selected - 1] {
             Step::Proposed(id) => format!("Proposed patch r{}", id.0),
             Step::TransferAllowed(id) => format!("Transfer for r{}", id.0),
             Step::Reported(id, _) => format!("Review of patch r{}", id.0),
+            Step::ReplyReceived => "Reply text was not saved.".into(),
             Step::Cancel => "Cleanup remains unconfirmed.".into(),
         }
     }
@@ -97,8 +98,8 @@ impl Timeline {
         } else {
             Layout::vertical([Constraint::Min(4), Constraint::Length(1)]).areas(body)
         };
-        if self.history.state().is_some() {
-            let labels = std::iter::once("Writer reserved")
+        if let Some(role) = self.history.initial_role() {
+            let labels = std::iter::once(initial_label(role))
                 .chain(self.history.events().iter().map(step_label));
             let rows = labels
                 .enumerate()
@@ -197,6 +198,32 @@ mod tests {
         assert!(screen(&view, 40, 10).contains("Review of patch r1"));
         assert!(!view.update(key(KeyCode::Esc)));
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn consultant_reply_never_shows_a_writer_or_review() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("demo.db");
+        let mut db = Ledger::open(&path).unwrap();
+        let id = db.create_run().unwrap();
+        assert_eq!(
+            db.claim_initial(id, zerocode::provider::Role::Consultant),
+            Ok(Claim::Reserved)
+        );
+        let waiting = Timeline::new(id, db.history(id).unwrap());
+        assert!(screen(&waiting, 40, 10).contains("Interrupted. Usage unknown."));
+        db.record(id, 1, Step::ReplyReceived).unwrap();
+        drop(db);
+        let history = Ledger::open_existing(&path).unwrap().history(id).unwrap();
+        let mut view = Timeline::new(id, history);
+        for (w, h) in [(40, 10), (60, 12), (80, 24), (120, 32)] {
+            let text = screen(&view, w, h);
+            assert!(text.contains("01  Consultant reserved"));
+            assert!(text.contains("> 02  Reply received"));
+            assert!(!text.contains("Writer") && !text.contains("Reviewer"));
+        }
+        assert!(view.update(Event::Key(KeyEvent::from(KeyCode::Up))));
+        assert!(screen(&view, 40, 10).contains("> 01  Consultant reserved"));
     }
 
     #[test]

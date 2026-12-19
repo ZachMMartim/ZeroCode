@@ -148,3 +148,24 @@ fn refuse_shared_directories_and_links() {
     assert_eq!(run(root.path(), &["demo", "--save"]).status.code(), Some(1));
     assert!(!target.exists());
 }
+
+#[test]
+fn show_names_the_coordinator_without_inventing_a_writer() {
+    use zerocode::{ledger::RunStore, provider::Role, workflow::Event};
+    let root = tempdir().unwrap();
+    assert!(run(root.path(), &["demo", "--save"]).status.success());
+    let mut ledger = Ledger::open(&directory(root.path()).join("demo.db")).unwrap();
+    let id = ledger.create_run().unwrap();
+    assert_eq!(
+        ledger.claim_initial(id, Role::Coordinator),
+        Ok(Claim::Reserved)
+    );
+    ledger.record(id, 1, Event::ReplyReceived).unwrap();
+    drop(ledger);
+    let result = run(root.path(), &["show", "2"]);
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("01  Coordinator reserved"));
+    assert!(text.contains("02  Reply received"));
+    assert!(!text.contains("Writer") && !text.contains("Reviewer"));
+}

@@ -1,5 +1,5 @@
 mod history;
-use super::{Claim, DispatchState, Event, History, RunId, RunStore, State, StoreError};
+use super::{Claim, DispatchState, Event, History, Role, RunId, RunStore, State, StoreError};
 use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
 use std::{path::Path, time::Duration};
 
@@ -63,8 +63,8 @@ impl Ledger {
                 }
                 tx.execute_batch(include_str!("../../migrations/001_dispatch.sql"))?;
             }
-            (1..=3, 0x5A434F44) => (),
-            (0..=3, _) => return Err(OpenError::WrongDatabase),
+            (1..=4, 0x5A434F44) => (),
+            (0..=4, _) => return Err(OpenError::WrongDatabase),
             _ => return Err(OpenError::UnsupportedVersion(version)),
         }
         if initialize && version < 2 {
@@ -72,6 +72,9 @@ impl Ledger {
         }
         if initialize && version < 3 {
             tx.execute_batch(include_str!("../../migrations/003_review.sql"))?;
+        }
+        if initialize && version < 4 {
+            tx.execute_batch(include_str!("../../migrations/004_initial_role.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db))
@@ -89,33 +92,7 @@ impl Ledger {
     /// The first transition reserves the writer and records intent atomically.
     /// Only return a fresh claim after a successful commit.
     pub fn claim_writer(&mut self, run: RunId) -> Result<Claim, StoreError> {
-        let tx = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let changed = tx.execute(
-            "UPDATE runs SET revision = 1 WHERE id = ?1 AND revision = 0",
-            [run.0],
-        )?;
-        if changed == 0 {
-            // A missing run is an error, not a duplicate claim.
-            tx.query_row(
-                "SELECT id FROM attempts WHERE run_id = ?1 AND role = 'writer'",
-                [run.0],
-                |_| Ok(()),
-            )?;
-            return Ok(Claim::AlreadyReserved);
-        }
-        tx.execute(
-            "INSERT INTO attempts (run_id, role, reserved_turns) VALUES (?1, 'writer', 1)",
-            [run.0],
-        )?;
-        tx.execute(
-            "INSERT INTO events (run_id, sequence, attempt_id, kind)
-             VALUES (?1, 1, ?2, 'dispatch_intent')",
-            [run.0, tx.last_insert_rowid()],
-        )?;
-        tx.commit()?;
-        Ok(Claim::Reserved)
+        self.claim_initial(run, Role::Worker)
     }
 }
 
@@ -146,6 +123,42 @@ impl RunStore for Ledger {
 
     fn writer_state(&self, run: RunId) -> Result<DispatchState, StoreError> {
         Ledger::writer_state(self, run)
+    }
+
+    fn claim_initial(&mut self, run: RunId, role: Role) -> Result<Claim, StoreError> {
+        let role = match role {
+            Role::Worker => "writer",
+            Role::Consultant => "consultant",
+            Role::Coordinator => "coordinator",
+            Role::Reviewer => return Err(StoreError::InvalidTransition),
+        };
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "UPDATE runs SET revision = 1 WHERE id = ?1 AND revision = 0",
+            [run.0],
+        )?;
+        if changed == 0 {
+            // A missing run is an error, not a duplicate claim.
+            tx.query_row(
+                "SELECT id FROM attempts WHERE run_id = ?1 AND role <> 'reviewer'",
+                [run.0],
+                |_| Ok(()),
+            )?;
+            return Ok(Claim::AlreadyReserved);
+        }
+        tx.execute(
+            "INSERT INTO attempts (run_id, role, reserved_turns) VALUES (?1, ?2, 1)",
+            rusqlite::params![run.0, role],
+        )?;
+        tx.execute(
+            "INSERT INTO events (run_id, sequence, attempt_id, kind)
+             VALUES (?1, 1, ?2, 'dispatch_intent')",
+            [run.0, tx.last_insert_rowid()],
+        )?;
+        tx.commit()?;
+        Ok(Claim::Reserved)
     }
 
     fn claim_writer(&mut self, run: RunId) -> Result<Claim, StoreError> {
