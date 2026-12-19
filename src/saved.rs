@@ -1,0 +1,148 @@
+//! Only the explicit offline save and show commands open this database.
+use std::{env, fs, io, path::PathBuf, process::ExitCode};
+use zerocode::{
+    demo::save,
+    ledger::{History, Ledger, RunId, RunStore, StoreError},
+    workflow::{Event, State, Verdict},
+};
+
+#[cfg(windows)]
+fn linked(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    meta.file_attributes() & REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn linked(meta: &fs::Metadata) -> bool {
+    meta.is_symlink()
+}
+
+fn database_path(create: bool) -> io::Result<PathBuf> {
+    let (variable, folder) = if cfg!(windows) {
+        ("LOCALAPPDATA", "ZeroCode")
+    } else {
+        ("HOME", ".zerocode")
+    };
+    let denied = io::ErrorKind::PermissionDenied;
+    let root = PathBuf::from(env::var_os(variable).ok_or(denied)?);
+    if !root.is_absolute() {
+        return Err(denied.into());
+    }
+    let root = root.canonicalize()?;
+    let dir = root.join(folder);
+    for parent in root.ancestors() {
+        if parent.join(".git").try_exists()? {
+            return Err(denied.into());
+        }
+    }
+    if create {
+        #[cfg(unix)]
+        let result = {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&dir)
+        };
+        #[cfg(not(unix))]
+        let result = fs::create_dir(&dir);
+        if let Err(e) = result
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(e);
+        }
+    }
+    let meta = dir.symlink_metadata()?;
+    if linked(&meta) || !meta.is_dir() || dir.join(".git").try_exists()? {
+        return Err(denied.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 || meta.uid() != root.metadata()?.uid() {
+            return Err(denied.into());
+        }
+    }
+    for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
+        match dir.join(name).symlink_metadata() {
+            Ok(meta) if linked(&meta) || !meta.is_file() => return Err(denied.into()),
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(dir.join("demo.db"))
+}
+
+fn open(create: bool) -> Result<Ledger, StoreError> {
+    let path = database_path(create).map_err(|_| StoreError::Storage)?;
+    if create {
+        Ledger::open(&path)
+    } else {
+        Ledger::open_existing(&path)
+    }
+    .map_err(|_| StoreError::Storage)
+}
+
+pub fn save_demo(verdict: Verdict) -> io::Result<ExitCode> {
+    match open(true).and_then(|mut db| save(&mut db, verdict)) {
+        Ok(id) => {
+            use std::io::Write;
+            writeln!(
+                io::stdout().lock(),
+                "Saved offline demo {id}\nRun zerocode show {id}"
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(_) => {
+            eprintln!("Cannot save the demo. Check the local state directory and permissions.");
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+pub fn show(id: RunId) -> io::Result<ExitCode> {
+    match open(false).and_then(|db| db.history(id)) {
+        Ok(history) => {
+            render(io::stdout().lock(), id, &history)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            if error == StoreError::RunNotFound {
+                eprintln!("Run not found. Check the saved demo ID.");
+            } else {
+                eprintln!(
+                    "Cannot read saved demos. Check the local state directory or save a demo first."
+                );
+            }
+            Ok(ExitCode::FAILURE)
+        }
+    }
+}
+
+fn render(mut out: impl io::Write, id: RunId, history: &History) -> io::Result<()> {
+    let outcome = match history.state() {
+        None => "No writer reservation",
+        Some(State::Writing) => "Interrupted. Usage unknown.",
+        Some(State::AwaitingConsent(_)) => "Waiting for transfer consent",
+        Some(State::Reviewing(_)) => "Review incomplete. Usage unknown.",
+        Some(State::Reviewed(_, Verdict::NoFindings)) => "Awaiting human review",
+        Some(State::Reviewed(_, Verdict::ChangesRequested)) => "Changes requested",
+        Some(State::Cancelled) => "Cancelled. Cleanup unconfirmed.",
+    };
+    writeln!(out, "{outcome}\nOffline demo / run {id}\n")?;
+    if history.state().is_some() {
+        writeln!(out, "01  Writer reserved")?;
+    }
+    for (index, event) in history.events().iter().enumerate() {
+        let step = match event {
+            Event::Proposed(_) => "Writer proposed a change",
+            Event::TransferAllowed(_) => "Simulated transfer allowed",
+            Event::Reported(_, Verdict::NoFindings) => "Reviewer found no issues",
+            Event::Reported(_, Verdict::ChangesRequested) => "Reviewer requested changes",
+            Event::Cancel => "Cancellation recorded",
+        };
+        writeln!(out, "{:02}  {step}", index + 2)?;
+        if let Event::Proposed(patch) = event {
+            writeln!(out, "    Patch r{}", patch.0)?;
+        }
+    }
+    writeln!(out, "\nRead-only. No automatic retry.")
+}

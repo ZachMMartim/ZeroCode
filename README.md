@@ -73,6 +73,21 @@ The first command shows a reviewer catching a whitespace bug. The second shows t
 
 </details>
 
+## Save and reopen a simulated review
+
+Run the following commands from the repository root. Replace `1` with the ID printed by the first command.
+
+```sh
+cargo run --locked --quiet -- demo --changes --save
+cargo run --locked --quiet -- show 1
+```
+
+The first command saves the simulated review and prints its ID. Omit `--changes` to save the other verdict. The second command reads the saved steps without starting a turn. A completed review still needs your decision. If a save stops after the writer reservation, the run shows an interruption and unknown usage.
+
+Only `demo --save` writes history. Use `--json` separately. The interactive demo still keeps drafts in memory.
+
+On Windows, the file is `%LOCALAPPDATA%\ZeroCode\demo.db`. On Linux and macOS, it is `$HOME/.zerocode/demo.db`. ZeroCode keeps run IDs, reservations, event types, patch revisions, and timestamps. It does not save the prompt, source, or review text. Entries have no expiry. To discard all saved simulations, close ZeroCode and remove the demo database and any matching SQLite sidecar files.
+
 ## Where code goes
 
 The planned integrations use the official Codex, Claude Code and Antigravity CLIs with your own sign-in. Local orchestration still sends selected data to model providers. The workspace will preview each transfer and distinguish an agent's suggestion from permission to act. A Git worktree keeps changes separate but shares repository state. See the [security model](SECURITY.md) and [provider requirements](docs/providers.md).

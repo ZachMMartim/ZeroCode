@@ -25,7 +25,6 @@ impl From<rusqlite::Error> for OpenError {
 
 impl Ledger {
     /// Open or create the database in a caller-provided private state directory.
-    /// The CLI does not yet select or provision that directory.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
         let db = Connection::open(path)?;
         Self::configure(db, true)
