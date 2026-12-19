@@ -1,6 +1,6 @@
 # Security boundaries
 
-**Current build** — The demo prints a synthetic review. It has no provider execution, input files, network client, stored state or human authorization mechanism. The state machine checks ordering and revision equality. Its events are ordinary Rust values. It cannot authenticate the origin of a decision.
+**Current build** — The demo prints a synthetic review. The demo has no provider execution, input files, network client, stored state or human authorization mechanism. The separate SQLite library can persist writer reservations in a caller-selected database. The state machine checks ordering and revision equality. Its events are ordinary Rust values. It cannot authenticate the origin of a decision.
 
 **Reporting** — Use GitHub's private “Report a vulnerability” option if enabled. If unavailable, request a private contact in an issue without disclosing vulnerability details. Include a minimal synthetic reproduction, revision, operating system and observed effect in the private report. Omit real code, transcripts, tokens and personal paths.
 
@@ -22,12 +22,12 @@ Protect source confidentiality, credentials, spending authority, terminal integr
 
 ### Data lifecycle
 
-Keep a per-user state directory outside project trees and synced folders. Use user-only permissions or a restrictive Windows ACL. Save only essential event metadata, bounded findings and the proposed patch. A patch can contain secrets even if the original prompt is omitted. Exclude task text, patches and full paths from default diagnostics. Never collect login stores, raw wire logs or session tokens. Test with fake secrets in environment, stdout and stderr.
+Keep a per-user state directory outside project trees and synced folders. Use user-only permissions or a restrictive Windows ACL. Keep visible conversations, drafts and patches in private project storage with clear retention and purge controls. Store only essential event metadata in the operational journal. A patch can contain secrets even if the original prompt is omitted. Exclude task text, patches and full paths from default diagnostics. Never collect login stores, raw wire logs or session tokens. Test with fake secrets in environment, stdout and stderr.
 
 Before persistent live use, implement an explicit purge operation and document retention. Preview what will disappear. Prevent removal during an active or uncertain dispatch. SQLite journals, provider histories and backups can retain data. Do not promise secure erasure. Never put customer code or authentication in CI.
 
 ### What the host can enforce
 
-The host can refuse a launch, cap its own transfers and decline to merge. Output parsing cannot police every internal tool call or remote charge. A [Git worktree shares repository state](https://git-scm.com/docs/git-worktree). Process groups manage lifetime. Neither is a security sandbox. Prefer data-only proposals until the effects of a real editing process can be constrained independently.
+The host can refuse a launch, cap its own transfers and decline to merge. Output parsing cannot police every internal tool call or remote charge. A [Git worktree shares repository state](https://git-scm.com/docs/git-worktree). Process groups manage lifetime. Neither is a security sandbox. Phase 1 keeps providers on data-only proposals. Only the host may apply a validated, explicitly approved edit in its dedicated task worktree. The repository engineering loop's automated PR merges grant no authority to merge code in a workspace managed by ZeroCode.
 
 Review the [OWASP agent guidance](https://cheatsheetseries.owasp.org/cheatsheets/AI_Agent_Security_Cheat_Sheet.html), [MCP security practices](https://modelcontextprotocol.io/specification/latest/basic/security_best_practices) and [provider gates](docs/providers.md) whenever adding a new capability.

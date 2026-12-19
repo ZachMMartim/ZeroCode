@@ -2,7 +2,7 @@
 
 Follow the [Phase 1 engineering loop](docs/engineering-loop.md). Use Conventional Commits for every commit and PR title. Keep each pull request focused on one behavior with its tests and documentation.
 
-Start with [the MVP plan](docs/phase-1.md). Pick one observable failure, describe what should happen instead and add a test that demonstrates it. Keep proposed live integration work behind its release gates.
+Start with the [roadmap](ROADMAP.md) and [TUI MVP plan](docs/phase-1.md). Pick one observable failure, describe what should happen instead and add a test that demonstrates it. Keep proposed live integration work behind its release gates.
 
 Use current stable Rust with rustfmt and Clippy. A first build needs the registry unless you have the locked dependencies cached. CI runs the following on Linux, macOS and Windows.
 

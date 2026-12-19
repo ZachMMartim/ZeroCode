@@ -1,6 +1,6 @@
-# Engineering the first cross-provider run
+# Engineering the terminal workspace
 
-The first architecture decision is the lifetime of a run. Keep one foreground Rust process responsible for one sequential run. It can own cancellation, show a review, persist the outcome and exit. A daemon earns its cost when a run must survive client disconnects or a second client needs to attach. At that point, the existing run controller can move behind an authenticated local transport.
+Keep one foreground Rust controller responsible for the project's threads, tasks and sequential turns. The Ratatui event loop submits typed commands and renders snapshots while the controller owns cancellation, authorization and recovery. The Phase 2 desktop client uses the same boundary. Consider a daemon if background execution or multiple concurrent clients become necessary.
 
 This is an implementation guide for the MVP. Add the modules below as their first tests land. The starter can stay much smaller.
 
@@ -14,7 +14,10 @@ Use a single Rust 2024 Cargo package. [Cargo targets](https://doc.rust-lang.org/
 | `src/lib.rs` | Small public entry points and shared result types | Keep implementation modules private |
 | `src/workflow.rs` | Typed states, transitions, limits and decisions | Pure Rust, with time and identity supplied as inputs. Extract `policy.rs` when rules grow. |
 | `src/demo.rs` | Repeatable offline scenario | Exercise the same workflow with synthetic inputs |
-| Future `src/run.rs` | Order of durable decisions, effects and recovery | Only the controller schedules new work |
+| `src/tui/` | Terminal events, focus, composition, diff and approval views | Send typed intents and render snapshots. Never launch agents from a widget. |
+| `src/session.rs`, `src/mailbox.rs` | Project, agent, thread and message identity | Validate membership and delivery through the controller |
+| `src/worktree.rs` | Task branch ownership, approved host edits and recovery | Require a matching decision and an exclusive writer lease |
+| `src/run.rs` | Order of durable decisions, effects and recovery | Only the controller schedules new work |
 | `src/adapters/` | Per-provider launch plans and event decoding | Cannot spawn processes, grant rights or modify the ledger |
 | `src/supervisor.rs` | Child lifetime, byte limits, cancellation and reaping | Receives a validated launch plan |
 | `src/ledger.rs`, `migrations/` | SQLite transactions and ordered, embedded SQL | No provider calls inside transactions |
@@ -69,8 +72,8 @@ SQLite cannot atomically commit a process launch. If the app dies after dispatch
 | Two CLI processes claim one task, or a crash interrupts either commit | Exactly one claim wins. Reopening the on-disk database never silently repeats work. |
 | New untracked file, modified reviewed file, control sequences in filenames | Review covers the entire supported change or blocks, stale approval fails, terminal stays safe |
 
-## Two optional learning tracks
+## Beyond the terminal
 
 **Rattle and AnTT.** Once Rust policy tests exist, model one finite rule such as message delivery decrementing a natural-number allowance exactly once. Prove that zero prevents another delivery, then run matching boundary examples in Rust. Record the exact tool revision, assumptions and mapping. [Rattle](https://github.com/anthropics/rattle) and [AnTT](https://github.com/anthropics/rattle/blob/main/antt/README.md) are unmaintained research previews. Keep the experiment isolated from builds, CI and untrusted inputs. The proof covers the model alone.
 
-**TypeScript and Tauri.** Introduce a frontend only when a tested workflow benefits from richer interaction. Use [strict TypeScript](https://www.typescriptlang.org/tsconfig/strict.html), runtime validation of versioned IPC data and explicit unions for view states. Expose narrow Rust commands, constrain each window's [Tauri capabilities](https://v2.tauri.app/security/capabilities/) and recheck authorization in Rust. Overlapping capabilities combine permissions. Keep provider access, Git and SQLite outside the webview.
+**TypeScript and Tauri.** Build the [Phase 2 desktop client](phase-2.md) in React. Use [strict TypeScript](https://www.typescriptlang.org/tsconfig/strict.html), runtime validation of versioned IPC data and explicit unions for view states. Expose narrow Rust commands, constrain each window's [Tauri capabilities](https://v2.tauri.app/security/capabilities/) and recheck authorization in Rust. Overlapping capabilities combine permissions. Keep provider access, Git and SQLite outside the webview.

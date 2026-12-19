@@ -1,10 +1,35 @@
-# Designing the handoff
+# Designing the terminal workspace
 
-ZeroCode should feel like reviewing a change with a colleague who left good notes. A developer coming back from lunch needs three answers in one glance. What changed? Who checked it? What still needs me?
+The Phase 1 interface is an interactive Ratatui workspace. The following layouts are proposals. Start with [the simulated project](https://github.com/ZachMMartim/ZeroCode/issues/10) and use the same navigation when durable sessions and providers arrive.
 
-The design direction is **one task, one reading order**. Keep the same visual sequence from the first command to the future interactive view. Lead with the decision. Show the transfer between providers, the evidence and one useful next step. Let the full event history open on demand. A grid of agent cards would give idle providers as much space as the disputed line of code.
+## Follow a task without losing the conversation
 
-## Start with the CLI
+```text
+atlas / validation                                       Demo   1 unread
+Threads                  Reject empty task titles
+> #42  Validation        Claude    Assigned the check to Codex.
+  #41  Changelog         Codex     Should spaces alone count as empty?
+                         Gemini    Yes. Validate after trimming.
+Agents
+  Claude   coordinator   Waiting for you                         Step 3
+  Codex    worker        Inspect the proposed edit to src/task.rs
+  Gemini   consultant    Worktree   atlas/task-42
+
+Tab  Switch pane    n  New task    Enter  Inspect    ?  Keys    q  Quit
+```
+
+Use the left column for project context and stable selection. Let the conversation occupy the largest area. Open a diff, inbox item or approval preview in context. Below 100 columns, switch between a list and detail with a visible return path. Keep a linear fallback for small terminals, pipes and assistive technology.
+
+| Developer action | Screen behavior |
+| --- | --- |
+| First launch | Offer Open project and Try offline demo. Clearly distinguish simulated and live modes throughout. Never run a provider on startup. |
+| Create a task | Choose a thread, coordinator, permitted peers, file scope and limits. Preserve drafts. While typing, shortcuts are literal text. |
+| Inspect a request | Show the actor, recipient, exact data, path, worktree and remaining budget as applicable. Enter opens details. A separate explicit control confirms only the displayed action. |
+| Receive a message | Keep focus and scroll stable. Attribute each wrapped line. An unread count leads back to the peer question. |
+| Cancel or quit | Distinguish closing a pane from cancelling work. Confirm an active shutdown, display uncertain cleanup and restore the terminal. No silent detach. |
+| Return | Restore the selected project and pending decisions. Never launch a new turn just because a thread is opened. |
+
+## Keep a plain CLI path
 
 Run `zerocode demo` and `zerocode demo --changes` as the two reference stories. The demo simulates a run. The following sketches describe a future live run and use invented data. They do not document today's output or guarantee provider availability.
 
@@ -38,9 +63,9 @@ For `run`, `show` and `cancel`, adopt a common task identifier. In the spirit of
 
 Keep the requested result on stdout and status updates or diagnostics on stderr. In JSON mode emit one complete, documented result, with stable field values independent of the human labels. Use a distinct mode for streaming. Never block a pipe waiting for input. Respect nonempty [NO_COLOR](https://no-color.org/), suppress styling on redirected streams and offer a linear, static equivalent to any interactive journey. See the [Command Line Interface Guidelines](https://clig.dev/) and the [Ratatui accessibility discussion](https://github.com/ratatui/ratatui/discussions/2190) on the difficulty of conveying redraws to assistive technology.
 
-## Add an inspector when the transcript gets unwieldy
+## Inspect a review inside the workspace
 
-Build a **read-only** Ratatui viewer first. Use the same fixture and outcome vocabulary. At 100 columns and up, leave about 30 columns for the steps. Spend the rest on the selected evidence.
+Keep the diff inspection pane read-only and make approvals a separate host-owned action. Use the same fixture and outcome vocabulary. At 100 columns and up, leave about 30 columns for the steps. Spend the rest on the selected evidence.
 
 ```text
 42   Reject empty task titles                                                   Changes requested
@@ -84,12 +109,12 @@ Borrow the drill-down and escape path from [Lazygit](https://github.com/jesseduf
 ## Review the experience
 
 1. **CLI checks.** Capture both demo outcomes and parse JSON separately. Exercise a pipe with closed stdin. Assert no ANSI in redirected results, no fabricated usage and no untrusted line capable of impersonating the host.
-2. **Viewer checks.** Compare [TestBackend snapshots](https://ratatui.rs/recipes/testing/snapshots/) at 120×32, 80×24, 60×12 and 40×10. Test resize during review, a burst of incoming events, long multilingual filenames and a missing patch. Inspect styles separately from text snapshots. Verify the selected event and exit behavior with key sequences.
+2. **Workspace checks.** Walk through project selection, task composition, unread messages, consent, decline, cancel and recovery with the keyboard. Compare [TestBackend snapshots](https://ratatui.rs/recipes/testing/snapshots/) at 120×32, 80×24, 60×12 and 40×10. Test resize during review, a burst of incoming events, long multilingual filenames and a missing patch. Inspect styles separately from text snapshots. Verify the selected event and exit behavior with key sequences.
 3. **Human checks.** Give three developers the changes-requested fixture without a tour. In ten seconds, can each name the reviewer, locate the problem and say whether anything merged? Observe an entire keyboard-only session. Try a light terminal, a dark terminal and the plain path with a screen reader. Record failures and retest. These are targets, not user-study results.
 
 ## Which agent skill to use
 
-Use the [local terminal-design skill](../.agents/skills/terminal-design/SKILL.md) when changing the CLI or the future viewer. [Codex discovers repo skills](https://developers.openai.com/codex/skills/) under `.agents/skills`. Other agents can read the file directly.
+Use the [local terminal-design skill](../.agents/skills/terminal-design/SKILL.md) when changing the CLI or interactive workspace. [Codex discovers repo skills](https://developers.openai.com/codex/skills/) under `.agents/skills`. Other agents can read the file directly.
 
 > Use $terminal-design to critique both demo outcomes in plain text. Show the first line that could mislead me about the review. Propose one revision and a regression test.
 
