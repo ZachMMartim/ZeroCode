@@ -1,5 +1,5 @@
 use super::{Claim, DispatchState, RunId, RunStore, StoreError};
-use rusqlite::{Connection, Result, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
 use std::{path::Path, time::Duration};
 
 pub struct Ledger(Connection);
@@ -26,18 +26,34 @@ impl Ledger {
     /// Open or create the database in a caller-provided private state directory.
     /// The CLI does not yet select or provision that directory.
     pub fn open(path: &Path) -> Result<Self, OpenError> {
-        let mut db = Connection::open(path)?;
+        let db = Connection::open(path)?;
+        Self::configure(db, true)
+    }
+
+    /// Inspect a saved run without creating a file or applying migrations.
+    /// Accept a literal path from the host, never a SQLite URI.
+    pub fn open_existing(path: &Path) -> Result<Self, OpenError> {
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self::configure(db, false)
+    }
+
+    fn configure(mut db: Connection, initialize: bool) -> Result<Self, OpenError> {
         db.busy_timeout(Duration::from_secs(3))?;
         db.execute_batch("PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;")?;
         let enabled: bool = db.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
         if !enabled {
             return Err(OpenError::ForeignKeysDisabled);
         }
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let behavior = if initialize {
+            TransactionBehavior::Immediate
+        } else {
+            TransactionBehavior::Deferred
+        };
+        let tx = db.transaction_with_behavior(behavior)?;
         let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         let app_id: i64 = tx.query_row("PRAGMA application_id", [], |r| r.get(0))?;
         match (version, app_id) {
-            (0, 0) => {
+            (0, 0) if initialize => {
                 let occupied: bool =
                     tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema)", [], |r| {
                         r.get(0)

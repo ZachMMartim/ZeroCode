@@ -84,6 +84,10 @@ fn opening_a_newer_schema_preserves_its_version() {
         Ledger::open(&path),
         Err(OpenError::UnsupportedVersion(99))
     ));
+    assert!(matches!(
+        Ledger::open_existing(&path),
+        Err(OpenError::UnsupportedVersion(99))
+    ));
     let version: i64 = db
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
@@ -98,6 +102,10 @@ fn unrelated_databases_are_not_migrated() {
     db.execute_batch("CREATE TABLE unrelated(id INTEGER)")
         .unwrap();
     assert!(matches!(Ledger::open(&path), Err(OpenError::WrongDatabase)));
+    assert!(matches!(
+        Ledger::open_existing(&path),
+        Err(OpenError::WrongDatabase)
+    ));
     let count: i64 = db
         .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))
         .unwrap();
