@@ -4,7 +4,7 @@
 
 ## Today
 
-In the [offline workspace](README.md#try-the-offline-demo), you can choose a thread and agent, draft a task and follow a simulated handoff. Each thread has a preset diff and reviewer feedback. Drafts last until you quit. The CLI can [save and reopen either simulated review](README.md#save-and-reopen-a-simulated-review). The [workflow](src/workflow.rs) checks ordering and revision identity. [SQLite writer reservations](src/ledger.rs) survive a restart within one run. The workspace does not yet save conversations or launch agents.
+The [local workspace](README.md#reopen-a-local-workspace) saves project and thread names, offline worker profiles and the current selection. In the [offline demo](README.md#try-the-offline-demo), you can choose a thread and agent, draft a task and follow a simulated handoff. Each thread has a preset diff and reviewer feedback. Drafts last until you quit. The CLI can [save and reopen either simulated review](README.md#save-and-reopen-a-simulated-review). The [workflow](src/workflow.rs) checks ordering and revision identity. [SQLite writer reservations](src/ledger.rs) survive a restart within one run. The workspace does not yet save conversations or launch agents.
 
 ## [Phase 1 · Interactive TUI MVP](docs/phase-1.md)
 

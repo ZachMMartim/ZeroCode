@@ -37,6 +37,7 @@ pub enum SessionError {
 
 #[derive(Default)]
 pub struct Sessions {
+    focus: Option<(ProjectId, Option<ThreadId>)>,
     projects: BTreeMap<ProjectId, String>,
     threads: BTreeMap<ThreadId, (ProjectId, Thread)>,
     profiles: BTreeMap<ProfileId, (ProjectId, Profile)>,
@@ -53,6 +54,38 @@ fn insert<K: Ord, V>(map: &mut BTreeMap<K, V>, id: K, value: V) -> Result<(), Se
 }
 
 impl Sessions {
+    pub fn focus(&self) -> Option<(ProjectId, Option<ThreadId>)> {
+        self.focus
+    }
+
+    pub fn set_focus(
+        &mut self,
+        project: ProjectId,
+        thread: Option<ThreadId>,
+    ) -> Result<(), SessionError> {
+        self.project_name(project)
+            .ok_or(SessionError::MissingProject)?;
+        if let Some(id) = thread {
+            self.thread(project, id)?;
+        }
+        self.focus = Some((project, thread));
+        Ok(())
+    }
+
+    pub fn next_id(&self) -> Result<u64, SessionError> {
+        [
+            self.projects.keys().next_back().map(|id| id.0),
+            self.threads.keys().next_back().map(|id| id.0),
+            self.profiles.keys().next_back().map(|id| id.0),
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or(SessionError::Storage)
+    }
+
     pub fn project_ids(&self) -> impl Iterator<Item = ProjectId> + '_ {
         self.projects.keys().copied()
     }
@@ -149,9 +182,22 @@ impl Sessions {
     }
 }
 
-/// Each write changes one record. A read returns a consistent view of the workspace.
+pub enum NewItem<'a> {
+    Project(ProjectId, &'a str),
+    Thread(ProjectId, ThreadId, &'a str),
+    Agent(ProjectId, ThreadId, ProfileId, Profile),
+}
+
+/// A read returns a consistent view of the workspace.
 /// Saved agent choices are preferences only. They do not resume or authorize a turn.
 pub trait SessionStore {
+    /// Commit a new record and its selection together.
+    fn create_selected(&mut self, item: NewItem<'_>) -> Result<(), SessionError>;
+    fn set_focus(
+        &mut self,
+        project: ProjectId,
+        thread: Option<ThreadId>,
+    ) -> Result<(), SessionError>;
     fn sessions(&self) -> Result<Sessions, SessionError>;
     fn add_project(&mut self, id: ProjectId, name: &str) -> Result<(), SessionError>;
     fn rename_project(&mut self, id: ProjectId, name: &str) -> Result<(), SessionError>;

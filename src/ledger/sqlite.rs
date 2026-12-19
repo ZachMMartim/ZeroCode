@@ -64,8 +64,8 @@ impl Ledger {
                 }
                 tx.execute_batch(include_str!("../../migrations/001_dispatch.sql"))?;
             }
-            (1..=5, 0x5A434F44) => (),
-            (0..=5, _) => return Err(OpenError::WrongDatabase),
+            (1..=6, 0x5A434F44) => (),
+            (0..=6, _) => return Err(OpenError::WrongDatabase),
             _ => return Err(OpenError::UnsupportedVersion(version)),
         }
         if initialize && version < 2 {
@@ -79,6 +79,9 @@ impl Ledger {
         }
         if initialize && version < 5 {
             tx.execute_batch(include_str!("../../migrations/005_sessions.sql"))?;
+        }
+        if initialize && version < 6 {
+            tx.execute_batch(include_str!("../../migrations/006_focus.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db))

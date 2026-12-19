@@ -1,3 +1,5 @@
+#[path = "saved_demo/terminal.rs"]
+mod terminal;
 use std::{
     path::Path,
     process::{Command, Output, Stdio},
@@ -326,4 +328,27 @@ fn windows_rejects_shared_parent_before_creating_state() {
     set_test_acl(root.path(), "(A;OICI;FR;;;S-1-5-21-1000-2000-3000-4000)");
     assert_eq!(run(root.path(), &["demo", "--save"]).status.code(), Some(1));
     assert!(!directory(root.path()).exists());
+}
+
+#[test]
+fn plain_workspace_does_not_create_state_or_print_control_sequences() {
+    use zerocode::session::{ProjectId, SessionStore};
+    let root = private_home();
+    let path = directory(root.path()).join("workspace.db");
+    let args = ["tui", "--workspace"];
+    assert_eq!(run(root.path(), &args).status.code(), Some(1));
+    assert!(!path.exists());
+    assert!(run(root.path(), &["demo", "--save"]).status.success());
+    assert!(!path.exists());
+    let mut store = Ledger::open(&path).unwrap();
+    store
+        .add_project(ProjectId(1), "Atlas\x1b[2J\nTest")
+        .unwrap();
+    drop(store);
+    let before = std::fs::read(&path).unwrap();
+    let shown = run(root.path(), &args);
+    assert!(shown.status.success());
+    let text = String::from_utf8(shown.stdout).unwrap();
+    assert!(text.contains("Atlas") && !text.contains('\x1b') && !text.contains("\nTest"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }

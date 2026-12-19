@@ -6,6 +6,20 @@ Imagine giving Claude Code a task, letting it delegate the implementation to Cod
 
 Try the [offline terminal workspace](#try-the-offline-demo) to draft a task, follow a simulated handoff and inspect a proposed change. The [roadmap](ROADMAP.md) covers persistent conversations, live providers and a desktop client inspired by T3 Code.
 
+## Reopen a local workspace
+
+Run `cargo run --locked --quiet -- tui --workspace` in a terminal at least 40 columns wide and 10 rows high. This offline workspace saves names and selections. Projects are local labels. They have no Git checkout yet. Agent profiles are offline workers with no connected provider.
+
+1. Press `p`, type a project name and press Enter.
+2. Press `t` to name a thread. Press Enter to save or Esc to cancel.
+3. Press `a` to name a worker. Press Enter to assign it to this thread. Add another worker or thread to try switching.
+4. Use Left and Right to change projects, Up and Down to change threads and Tab to cycle through the current project's workers.
+5. Press `q` and run the command again. Check the project, thread and agent. Each thread remembers its worker.
+
+When you redirect output, the command prints the current selection without creating a workspace. The [offline demo](#try-the-offline-demo) stays separate.
+
+ZeroCode keeps names, profile metadata, IDs and selections until you remove them. Use non-sensitive names. On Windows the file is `%LOCALAPPDATA%\ZeroCode\workspace.db`. On Linux and macOS it is `$HOME/.zerocode/workspace.db`. The [storage permissions](#save-and-reopen-a-simulated-review) also apply here. To discard all workspace records, close ZeroCode and remove only `workspace.db` and its matching SQLite sidecar files. Saved demo runs stay in `demo.db`.
+
 ## Inside the planned terminal workspace
 
 ```text
