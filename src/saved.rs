@@ -7,6 +7,9 @@ use zerocode::{
 };
 
 #[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
 fn linked(meta: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     const REPARSE_POINT: u32 = 0x400;
@@ -62,6 +65,10 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
     let root = root.canonicalize()?;
     #[cfg(unix)]
     UnixEntry::Home.check(&root.metadata()?)?;
+    #[cfg(windows)]
+    let access = windows::Access::current()?;
+    #[cfg(windows)]
+    access.directory(&root)?;
     let dir = root.join(folder);
     for parent in root.ancestors() {
         if parent.join(".git").try_exists()? {
@@ -88,6 +95,8 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
     }
     #[cfg(unix)]
     UnixEntry::StateDirectory.check(&meta)?;
+    #[cfg(windows)]
+    access.directory(&dir)?;
     for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
         let path = dir.join(name);
         match path.symlink_metadata() {
@@ -99,20 +108,7 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
             #[cfg(unix)]
             Ok(meta) => UnixEntry::DatabaseFile.check(&meta)?,
             #[cfg(windows)]
-            Ok(_) => {
-                use std::os::windows::fs::OpenOptionsExt;
-                // Inspect the reparse point itself if the path changed after the metadata check.
-                const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-                let file = fs::File::options()
-                    .read(true)
-                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-                    .open(&path)?;
-                if linked(&file.metadata()?)
-                    || winapi_util::file::information(&file)?.number_of_links() != 1
-                {
-                    return Err(denied.into());
-                }
-            }
+            Ok(_) => access.file(&path)?,
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }

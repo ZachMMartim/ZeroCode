@@ -6,6 +6,8 @@ use zerocode::ledger::{Claim, Ledger};
 
 fn private_home() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
+    #[cfg(windows)]
+    set_test_acl(dir.path(), "");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -239,4 +241,89 @@ fn refuse_writable_home_before_creating_or_reading_state() {
     }
     set_mode(0o700);
     assert!(run(root.path(), &["show", "1"]).status.success());
+}
+
+#[cfg(windows)]
+fn set_test_acl(path: &Path, extra: &str) {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_permissions::{
+        constants::{SeObjectType::SE_FILE_OBJECT, SecurityInformation as Info},
+        utilities::current_process_sid,
+        wrappers::{
+            ConvertStringSecurityDescriptorToSecurityDescriptor, GetSecurityDescriptorDacl,
+            SetSecurityInfo,
+        },
+    };
+    let user = current_process_sid().unwrap();
+    let rules = format!(
+        "D:P(A;OICI;FA;;;{})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA){extra}",
+        *user
+    );
+    let descriptor = ConvertStringSecurityDescriptorToSecurityDescriptor(&rules).unwrap();
+    let acl = GetSecurityDescriptorDacl(&descriptor).unwrap().unwrap();
+    const GENERIC_READ: u32 = 0x80000000;
+    const WRITE_DAC: u32 = 0x40000;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x02000000;
+    let mut handle = std::fs::File::options()
+        .access_mode(WRITE_DAC | GENERIC_READ)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .unwrap();
+    SetSecurityInfo(
+        &mut handle,
+        SE_FILE_OBJECT,
+        Info::Dacl | Info::ProtectedDacl,
+        None,
+        None,
+        Some(acl),
+        None,
+    )
+    .unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_rejects_shared_saved_runs_without_changing_them() {
+    const OTHER: &str = "(A;;FR;;;S-1-5-21-1000-2000-3000-4000)";
+    for name in [
+        "demo.db",
+        "demo.db-journal",
+        "demo.db-wal",
+        "demo.db-shm",
+        "",
+    ] {
+        let root = private_home();
+        assert!(run(root.path(), &["demo", "--save"]).status.success());
+        let dir = directory(root.path());
+        let db = dir.join("demo.db");
+        let shared = if name.is_empty() {
+            dir.clone()
+        } else {
+            dir.join(name)
+        };
+        if !shared.exists() {
+            std::fs::write(&shared, b"synthetic sidecar").unwrap();
+        }
+        set_test_acl(&shared, OTHER);
+        let before = std::fs::read(&db).unwrap();
+        for args in [
+            &["show", "1"][..],
+            &["tui", "--show", "1"],
+            &["demo", "--save"],
+        ] {
+            let result = run(root.path(), args);
+            assert_eq!(result.status.code(), Some(1), "{name} {args:?}");
+            assert!(result.stdout.is_empty());
+            assert_eq!(std::fs::read(&db).unwrap(), before);
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_rejects_shared_parent_before_creating_state() {
+    let root = private_home();
+    set_test_acl(root.path(), "(A;OICI;FR;;;S-1-5-21-1000-2000-3000-4000)");
+    assert_eq!(run(root.path(), &["demo", "--save"]).status.code(), Some(1));
+    assert!(!directory(root.path()).exists());
 }
