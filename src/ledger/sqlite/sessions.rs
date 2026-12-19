@@ -37,6 +37,11 @@ fn load(db: &Connection) -> Result<Sessions, SessionError> {
     if version < 5 {
         return Ok(sessions);
     }
+    if version >= 7 {
+        let retired: Option<[u8; 8]> =
+            db.query_row("SELECT MAX(id) FROM retired_ids", [], |row| row.get(0))?;
+        sessions.retired_through = retired.map(u64::from_be_bytes);
+    }
     let mut projects = db.prepare("SELECT id, name FROM projects")?;
     let mut rows = projects.query([])?;
     while let Some(row) = rows.next()? {

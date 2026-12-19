@@ -218,19 +218,31 @@ fn a_failed_assignment_rolls_back_the_new_profile_and_preserves_focus() {
 fn a_schema_five_workspace_opens_without_inventing_focus() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("workspace.db");
-    populate(&mut Ledger::open(&path).unwrap());
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
-            "DROP TABLE workspace_focus; DROP INDEX thread_owner; PRAGMA user_version = 5;",
-        )
-        .unwrap();
+    let sql = rusqlite::Connection::open(&path).unwrap();
+    for migration in [
+        include_str!("../migrations/001_dispatch.sql"),
+        include_str!("../migrations/002_history.sql"),
+        include_str!("../migrations/003_review.sql"),
+        include_str!("../migrations/004_initial_role.sql"),
+        include_str!("../migrations/005_sessions.sql"),
+    ] {
+        sql.execute_batch(migration).unwrap();
+    }
+    sql.execute_batch("INSERT INTO projects VALUES(X'FFFFFFFFFFFFFFFF','Old');
+        INSERT INTO threads(id,project_id,title) VALUES(X'0000000000000004',X'FFFFFFFFFFFFFFFF','Existing');").unwrap();
+    drop(sql);
     let old = Ledger::open_existing(&path).unwrap();
-    verify(&old);
     assert_eq!(old.sessions().unwrap().focus(), None);
     drop(old);
     let mut db = Ledger::open(&path).unwrap();
-    verify(&db);
+    assert_eq!(
+        db.sessions()
+            .unwrap()
+            .thread(SECOND, ThreadId(4))
+            .unwrap()
+            .title,
+        "Existing"
+    );
     db.set_focus(SECOND, Some(ThreadId(4))).unwrap();
     assert_eq!(
         db.sessions().unwrap().focus(),
