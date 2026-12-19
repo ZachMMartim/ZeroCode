@@ -19,3 +19,6 @@ unsafe_code = "forbid"
 
 [dev-dependencies]
 tempfile = { version = "3.27.0", default-features = false }
+
+[target."cfg(windows)".dependencies]
+winapi-util = "0.1.11"

@@ -88,7 +88,9 @@ To inspect the same run in the terminal workspace, run `cargo run --locked --qui
 
 Only `demo --save` writes history. Use `--json` separately. The interactive demo still keeps drafts in memory.
 
-On Windows, the file is `%LOCALAPPDATA%\ZeroCode\demo.db`. On Linux and macOS, it is `$HOME/.zerocode/demo.db`. ZeroCode keeps run IDs, reservations, event types, patch revisions, and timestamps. It does not save the prompt, source, or review text. Entries have no expiry. To discard all saved simulations, close ZeroCode and remove the demo database and any matching SQLite sidecar files.
+On Windows, the file is `%LOCALAPPDATA%\ZeroCode\demo.db`. On Linux and macOS, it is `$HOME/.zerocode/demo.db`. ZeroCode keeps run IDs, reservations, event types, patch revisions, and timestamps. It does not save the prompt, source, or review text. Entries have no expiry.
+
+ZeroCode refuses to open saved runs if the database or a SQLite sidecar file has more than one hard link. To discard all saved simulations, close ZeroCode and remove the demo database and any matching SQLite sidecar files.
 
 ## Where code goes
 

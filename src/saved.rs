@@ -62,8 +62,28 @@ fn database_path(create: bool) -> io::Result<PathBuf> {
         }
     }
     for name in ["demo.db", "demo.db-journal", "demo.db-wal", "demo.db-shm"] {
-        match dir.join(name).symlink_metadata() {
+        let path = dir.join(name);
+        match path.symlink_metadata() {
             Ok(meta) if linked(&meta) || !meta.is_file() => return Err(denied.into()),
+            #[cfg(unix)]
+            Ok(meta) if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 => {
+                return Err(denied.into());
+            }
+            #[cfg(windows)]
+            Ok(_) => {
+                use std::os::windows::fs::OpenOptionsExt;
+                // Inspect the reparse point itself if the path changed after the metadata check.
+                const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+                let file = fs::File::options()
+                    .read(true)
+                    .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+                    .open(&path)?;
+                if linked(&file.metadata()?)
+                    || winapi_util::file::information(&file)?.number_of_links() != 1
+                {
+                    return Err(denied.into());
+                }
+            }
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
             _ => {}
         }
