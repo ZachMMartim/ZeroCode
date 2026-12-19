@@ -8,10 +8,12 @@ mod tui;
 const HELP: &str = "zerocode demo [--changes] [--json | --save]
 zerocode show <id>
 zerocode tui --demo
+zerocode tui --show <id>
 
 Simulate a cross-provider code review without a login or network access.
 
   tui --demo  Explore the offline project with the keyboard
+  tui --show  Inspect saved steps with the arrow keys
   --changes   Show a review that catches a whitespace bug
   --save      Save the demo and print its run ID
   show <id>   Inspect a saved demo without running it
@@ -22,7 +24,11 @@ fn run() -> io::Result<ExitCode> {
     let mut args = std::env::args_os().skip(1);
     match args.next().as_deref().and_then(|v| v.to_str()) {
         Some("tui") => {
-            if args.next().as_deref() != Some("--demo".as_ref()) || args.next().is_some() {
+            let mode = args.next();
+            if mode.as_deref() == Some("--show".as_ref()) {
+                return show(args, true);
+            }
+            if mode.as_deref() != Some("--demo".as_ref()) || args.next().is_some() {
                 return Ok(usage_error());
             }
             return match tui::run() {
@@ -34,16 +40,8 @@ fn run() -> io::Result<ExitCode> {
                 }
             };
         }
-        Some("show") => {
-            let Some(id) = args.next().and_then(|s| s.to_str()?.parse().ok()) else {
-                return Ok(usage_error());
-            };
-            if args.next().is_some() {
-                return Ok(usage_error());
-            }
-            return saved::show(id);
-        }
         Some("demo") => {}
+        Some("show") => return show(args, false),
         Some("-h" | "--help") => {
             writeln!(io::stdout(), "{HELP}")?;
             return Ok(ExitCode::SUCCESS);
@@ -84,6 +82,19 @@ fn run() -> io::Result<ExitCode> {
     }
     out.flush()?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn show(
+    mut args: impl Iterator<Item = std::ffi::OsString>,
+    interactive: bool,
+) -> io::Result<ExitCode> {
+    let Some(id) = args.next().and_then(|s| s.to_str()?.parse().ok()) else {
+        return Ok(usage_error());
+    };
+    if args.next().is_some() {
+        return Ok(usage_error());
+    }
+    saved::show(id, interactive)
 }
 
 fn usage_error() -> ExitCode {

@@ -39,6 +39,9 @@ fn ordinary_demos_and_failed_lookups_never_create_state() {
     for args in [
         &["show", "0"][..],
         &["show", "1", "extra"],
+        &["tui", "--show"],
+        &["tui", "--show", "1", "extra"],
+        &["tui", "--show", "0"],
         &["demo", "--save", "--json"],
         &["demo", "--save", "--save"],
     ] {
@@ -47,6 +50,10 @@ fn ordinary_demos_and_failed_lookups_never_create_state() {
     let missing = run(root.path(), &["show", "1"]);
     assert_eq!(missing.status.code(), Some(1));
     assert!(missing.stdout.is_empty());
+    assert_eq!(
+        run(root.path(), &["tui", "--show", "1"]).status.code(),
+        Some(1)
+    );
     assert!(!directory(root.path()).exists());
 }
 
@@ -70,6 +77,10 @@ fn both_verdicts_survive_restart_without_storing_task_text() {
         );
         let shown = run(root.path(), &["show", id]);
         assert!(shown.status.success());
+        let fallback = run(root.path(), &["tui", "--show", id]);
+        assert!(fallback.status.success());
+        assert!(fallback.stderr.is_empty());
+        assert_eq!(fallback.stdout, shown.stdout);
         let text = String::from_utf8(shown.stdout).unwrap();
         assert!(text.contains("Offline demo") && text.contains(verdict));
         assert!(text.contains("No automatic retry"));
@@ -115,6 +126,10 @@ fn refuse_project_storage_and_relative_roots() {
     for path in [root.path(), Path::new("relative")] {
         assert_eq!(run(path, &["demo", "--save"]).status.code(), Some(1));
     }
+    assert_eq!(
+        run(root.path(), &["tui", "--show", "1"]).status.code(),
+        Some(1)
+    );
     assert!(!directory(root.path()).exists());
 }
 
