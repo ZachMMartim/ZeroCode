@@ -1,4 +1,5 @@
-use super::{Claim, DispatchState, RunId, RunStore, StoreError};
+mod history;
+use super::{Claim, DispatchState, Event, History, RunId, RunStore, State, StoreError};
 use rusqlite::{Connection, OpenFlags, Result, TransactionBehavior};
 use std::{path::Path, time::Duration};
 
@@ -63,9 +64,12 @@ impl Ledger {
                 }
                 tx.execute_batch(include_str!("../../migrations/001_dispatch.sql"))?;
             }
-            (1, 0x5A434F44) => (),
-            (0 | 1, _) => return Err(OpenError::WrongDatabase),
+            (1 | 2, 0x5A434F44) => (),
+            (0..=2, _) => return Err(OpenError::WrongDatabase),
             _ => return Err(OpenError::UnsupportedVersion(version)),
+        }
+        if initialize && version < 2 {
+            tx.execute_batch(include_str!("../../migrations/002_history.sql"))?;
         }
         tx.commit()?;
         Ok(Self(db))
@@ -77,18 +81,7 @@ impl Ledger {
     }
 
     pub fn writer_state(&self, run: RunId) -> Result<DispatchState, StoreError> {
-        Ok(self.0.query_row(
-            "SELECT EXISTS(SELECT 1 FROM attempts WHERE run_id = runs.id AND role = 'writer')
-             FROM runs WHERE id = ?1",
-            [run.0],
-            |row| {
-                Ok(if row.get::<_, bool>(0)? {
-                    DispatchState::NeedsReconciliation
-                } else {
-                    DispatchState::Ready
-                })
-            },
-        )?)
+        Ok(self.history(run)?.writer_state())
     }
 
     /// The first transition reserves the writer and records intent atomically.
@@ -134,6 +127,17 @@ impl From<rusqlite::Error> for StoreError {
 }
 
 impl RunStore for Ledger {
+    fn history(&self, run: RunId) -> Result<History, StoreError> {
+        let tx = self.0.unchecked_transaction()?;
+        let snapshot = history::load(&tx, run)?;
+        tx.commit()?;
+        Ok(snapshot)
+    }
+
+    fn record(&mut self, run: RunId, expected: i64, event: Event) -> Result<(), StoreError> {
+        history::append(&mut self.0, run, expected, event)
+    }
+
     fn create_run(&self) -> Result<RunId, StoreError> {
         Ledger::create_run(self)
     }
