@@ -4,21 +4,37 @@ A local-first workspace for coordinating coding agents across providers. Built i
 
 Imagine giving Claude Code a task, letting it delegate the implementation to Codex and asking Gemini to check an edge case. The agents can share a question, a scoped handoff or a diff without making you copy conversations between terminals. You decide which code leaves your machine and which edits land.
 
-Try the [offline terminal workspace](#try-the-offline-demo) to draft a task, follow a simulated handoff and inspect a proposed change. The [roadmap](ROADMAP.md) covers persistent conversations, live providers and a desktop client inspired by T3 Code.
+Try the [offline terminal workspace](#try-the-offline-demo) to draft a task, follow a simulated handoff and inspect a proposed change. The [roadmap](ROADMAP.md) covers cross-provider messaging, live providers and a desktop client inspired by T3 Code.
 
 ## Reopen a local workspace
 
-Run `cargo run --locked --quiet -- tui --workspace` in a terminal at least 40 columns wide and 10 rows high. This offline workspace saves names and selections. Projects are local labels. They have no Git checkout yet. Agent profiles are offline workers with no connected provider.
+From a terminal at least 40 columns wide and 10 rows high, run
 
-1. Press `p`, type a project name and press Enter.
-2. Press `t` to name a thread. Press Enter to save or Esc to cancel.
-3. Press `a` to name a worker. Press Enter to assign it to this thread. Add another worker or thread to try switching.
-4. Use Left and Right to change projects, Up and Down to change threads and Tab to cycle through the current project's workers.
-5. Press `q` and run the command again. Check the project, thread and agent. Each thread remembers its worker.
+```sh
+cargo run --locked --quiet -- tui --workspace
+```
 
-When you redirect output, the command prints the current selection without creating a workspace. The [offline demo](#try-the-offline-demo) stays separate.
+1. Press `p`, type a project name and press Enter. Press `t` to create a thread.
+2. Press `a` to name an offline worker. For a different profile, press `f`, enter a name, provider ID and model ID, then choose a role. Use labels only. Never enter an API key. These profiles work locally even when no provider is connected.
+3. Press Enter to open the selected thread. Use `m` to write a local message, `k` to assign a task to the selected agent or `d` to edit the draft. Enter saves locally. Esc cancels. Nothing runs or leaves the machine.
+4. Press Esc to return to the workspace. Use Left and Right to change projects, Up and Down to change threads and Tab to switch agents. Each task keeps its original owner.
+5. Press `q` outside an editor. Run the command again to reopen the last project, thread and agent. Redirecting output prints only the current selection and never creates a workspace.
 
-ZeroCode keeps names, profile metadata, IDs and selections until you remove them. Use non-sensitive names. On Windows the file is `%LOCALAPPDATA%\ZeroCode\workspace.db`. On Linux and macOS it is `$HOME/.zerocode/workspace.db`. The [storage permissions](#save-and-reopen-a-simulated-review) also apply here. To discard all workspace records, close ZeroCode and remove only `workspace.db` and its matching SQLite sidecar files. Saved demo runs stay in `demo.db`.
+### Read and edit a thread
+
+Threads open at the newest entry. Use Up and Down to move between entries and Left and Right to scroll longer text. New entries count as unread until you press `r` to mark the loaded entries as read. Each thread has its own draft. To clear it, remove its text and press Enter. Messages, tasks and drafts accept one line of up to 4,096 bytes. Use non-sensitive text.
+
+### Manage a project
+
+- Press `e` to rename the project. Its ID and threads stay the same.
+- To link a checkout, launch the installed binary from a Git worktree root and press `w`. This stores the current directory path. Press `i` to check the link and the selected profile. If the path moves, start at the new root and press `w` again. ZeroCode checks the directory and Git marker. It does not run Git or modify the checkout.
+- If a turn was interrupted, press `i`. Use Tab on the main screen to select the original profile if needed. Check the original provider independently. Only after you know the turn ended, press `c` in the details screen and confirm with `y`. This clears the interruption. It cannot determine usage or start another turn.
+
+### Retention and deletion
+
+The workspace keeps records until you delete them. On Windows the database is `%LOCALAPPDATA%\ZeroCode\workspace.db`. On Linux and macOS it is `$HOME/.zerocode/workspace.db`. The [storage permissions](#save-and-reopen-a-simulated-review) also apply here. The [offline demo](#try-the-offline-demo) uses separate storage.
+
+Select a project and press `x` to review what will disappear. Press Esc to cancel or `y` to delete its threads, messages, drafts, tasks, profiles and checkout link. Resolve all interrupted turns first. Numeric IDs stay reserved. Other projects, saved demos and files in the checkout stay intact. Deletion cannot erase copies in backups or guarantee secure removal from disk.
 
 ## Inside the planned terminal workspace
 

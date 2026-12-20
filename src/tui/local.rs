@@ -1,5 +1,9 @@
 //! Offline workspace. Only explicit keyboard actions change saved preferences.
+mod form;
+mod overlay;
+mod thread;
 use super::{Event, KeyCode, KeyEventKind, KeyModifiers};
+use overlay::Overlay;
 use ratatui::{
     Frame,
     style::{Color, Style, Stylize},
@@ -7,23 +11,26 @@ use ratatui::{
     widgets::Paragraph,
 };
 use std::io::{self, Write};
+use zerocode::{project::WorkspaceStore, recovery::Binding};
 use zerocode::{
     provider::Role,
-    session::{
-        NewItem, Profile, ProfileId, ProjectId, SessionError, SessionStore, Sessions, ThreadId,
-    },
+    session::{NewItem, Profile, ProfileId, ProjectId, SessionError, Sessions, ThreadId},
 };
 
 #[derive(Clone, Copy)]
 enum Field {
     Project,
+    Rename,
     Thread,
     Agent,
 }
 
 struct Local<'a> {
-    store: &'a mut dyn SessionStore,
+    store: &'a mut dyn WorkspaceStore,
     data: Sessions,
+    visible: std::cell::Cell<bool>,
+    overlay: Overlay,
+    interrupt: Option<Binding>,
     edit: Option<Field>,
     name: String,
     notice: &'static str,
@@ -91,8 +98,15 @@ impl Local<'_> {
             self.notice = "Enter a name";
             return Ok(());
         }
+        if matches!(field, Field::Rename) {
+            let (p, _) = self.focus().ok_or(SessionError::MissingProject)?;
+            self.store.rename_project(p, name)?;
+            self.edit = None;
+            return Ok(());
+        }
         let id = self.data.next_id()?;
         let item = match field {
+            Field::Rename => unreachable!(),
             Field::Project => NewItem::Project(ProjectId(id), name),
             Field::Thread => {
                 let (p, _) = self.focus().ok_or(SessionError::MissingProject)?;
@@ -145,6 +159,9 @@ impl Local<'_> {
             }
             return Ok(());
         }
+        if self.overlay_key(key)? {
+            return Ok(());
+        }
         let focus = self.focus();
         match key {
             Char('p') => self.edit = Some(Field::Project),
@@ -188,31 +205,53 @@ impl Local<'_> {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             return key.code != KeyCode::Char('c');
         }
-        if self.edit.is_none() && key.code == KeyCode::Char('q') {
+        if !matches!(self.overlay, Overlay::Form(_))
+            && self.edit.is_none()
+            && key.code == KeyCode::Char('q')
+            && !matches!(&self.overlay,Overlay::Thread(r) if r.editing())
+        {
             return false;
+        }
+        if !self.visible.get() {
+            return true;
         }
         self.notice = "";
         let result = self.change(key.code);
-        if self.edit.is_some() && result.is_ok() {
+        if let Overlay::Thread(reader) = &mut self.overlay {
+            if result.is_err() {
+                reader.error();
+            }
             return true;
         }
-        match self.store.sessions() {
-            Ok(data) => self.data = data,
-            Err(_) => {
-                self.notice = "Read failed. Quit and reopen.";
-                return true;
+        if result.is_ok() && (self.edit.is_some() || !matches!(self.overlay, Overlay::Home)) {
+            return true;
+        }
+        if let Err(e) = result {
+            self.edit = None;
+            self.overlay = Overlay::Home;
+            self.notice = match e {
+                SessionError::Interrupted => "Resolve interrupted turn first",
+                SessionError::InvalidWorktree => "Start at a Git root, then press w",
+                _ => "Storage error. Reopen to check.",
             }
         }
-        if result.is_err() {
-            self.edit = None;
-            self.notice = "Save failed. Check current selection.";
+        if self
+            .store
+            .sessions()
+            .and_then(|data| {
+                self.data = data;
+                self.load_interrupt()
+            })
+            .is_err()
+        {
+            self.notice = "Read failed. Quit and reopen.";
         }
         true
     }
-
     fn draw(&self, f: &mut Frame, color: bool) {
         let mut area = f.area();
-        if area.width < 40 || area.height < 10 {
+        self.visible.set(area.width >= 40 && area.height >= 10);
+        if !self.visible.get() {
             f.render_widget(Paragraph::new("Resize to 40x10"), area);
             return;
         }
@@ -221,12 +260,29 @@ impl Local<'_> {
         } else {
             Style::new()
         };
+        area.x += (area.width.saturating_sub(76) / 2) + 1;
+        area.width = area.width.min(76) - 2;
+        let rows = if matches!(self.overlay, Overlay::Thread(_)) {
+            area.height.min(24)
+        } else {
+            10
+        };
+        area.y += area.height.saturating_sub(rows) / 3;
+        area.height = rows;
+        if let Some(lines) = self.overlay_lines(area.width.into(), rows.into()) {
+            f.render_widget(Paragraph::new(lines), area);
+            return;
+        }
         let [p, t, a] = self.labels();
         let mut lines = vec![
             Line::from("ZeroCode   /   Local workspace")
                 .style(accent)
                 .bold(),
-            Line::raw(""),
+            Line::raw(if self.focus().is_some() {
+                "i Info   e Rename   w Link   x Delete"
+            } else {
+                ""
+            }),
             Line::from(vec!["Project   ".into(), p.bold()]),
             Line::from(vec!["Thread    ".into(), t.bold()]),
             Line::from(vec!["Agent     ".into(), a.bold()]),
@@ -234,6 +290,7 @@ impl Local<'_> {
         if let Some(field) = self.edit {
             let label = match field {
                 Field::Project => "Project",
+                Field::Rename => "Rename",
                 Field::Thread => "Thread",
                 Field::Agent => "Agent",
             };
@@ -242,12 +299,12 @@ impl Local<'_> {
             lines.push(Line::raw("Enter  Save    Esc  Cancel"));
             lines.push(Line::raw(self.notice));
         } else {
-            lines.push(Line::raw(if self.notice.is_empty() {
-                "Offline   /   No provider connected"
+            lines.push(Line::raw(self.status()));
+            lines.push(Line::raw(if matches!(self.focus(), Some((_, Some(_)))) {
+                "Enter  Conversation    f  New profile"
             } else {
-                self.notice
+                ""
             }));
-            lines.push(Line::raw(""));
             let hints = match self.focus() {
                 None => ("p  New project", ""),
                 Some((_, None)) => ("p  New project    t  New thread", "Left/Right  Project"),
@@ -264,19 +321,19 @@ impl Local<'_> {
                 "q  Quit"
             }));
         }
-        area.x += (area.width.saturating_sub(76) / 2) + 1;
-        area.y += area.height.saturating_sub(10) / 3;
-        area.width = area.width.min(76) - 2;
-        area.height = 10;
+
         f.render_widget(Paragraph::new(lines), area);
     }
 }
 
-pub(crate) fn run(store: &mut dyn SessionStore, interactive: bool) -> io::Result<()> {
+pub(crate) fn run(store: &mut dyn WorkspaceStore, interactive: bool) -> io::Result<()> {
     let data = store.sessions().map_err(io::Error::other)?;
-    let state = Local {
+    let mut state = Local {
         store,
         data,
+        visible: std::cell::Cell::new(false),
+        overlay: Overlay::Home,
+        interrupt: None,
         edit: None,
         name: String::new(),
         notice: "",
@@ -288,6 +345,7 @@ pub(crate) fn run(store: &mut dyn SessionStore, interactive: bool) -> io::Result
             "Local workspace / Offline\nProject  {p}\nThread   {t}\nAgent    {a}"
         );
     }
+    state.load_interrupt().map_err(io::Error::other)?;
     super::screen(state, |f, s, c| s.draw(f, c), Local::update)
 }
 
@@ -295,7 +353,7 @@ pub(crate) fn run(store: &mut dyn SessionStore, interactive: bool) -> io::Result
 mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};
-    use zerocode::ledger::Ledger;
+    use zerocode::{ledger::Ledger, session::SessionStore};
 
     #[test]
     fn resizing_keeps_the_selected_thread_and_offline_status() {
@@ -309,6 +367,9 @@ mod tests {
         let mut view = Local {
             store: &mut db,
             data,
+            visible: std::cell::Cell::new(false),
+            overlay: Overlay::Home,
+            interrupt: None,
             edit: None,
             name: String::new(),
             notice: "",
@@ -326,6 +387,17 @@ mod tests {
                 .collect::<String>();
             if w < 40 {
                 assert!(text.contains("Resize"));
+                view.overlay = Overlay::Delete(ProjectId(1));
+                view.update(Event::Key(ratatui::crossterm::event::KeyEvent::from(
+                    KeyCode::Char('y'),
+                )));
+                assert!(
+                    view.store
+                        .sessions()
+                        .unwrap()
+                        .project_name(ProjectId(1))
+                        .is_some()
+                );
                 continue;
             }
             for label in [

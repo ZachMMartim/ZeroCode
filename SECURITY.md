@@ -1,7 +1,8 @@
 # Security boundaries
 
-The demo uses synthetic data. Only `demo --save` writes the [offline event history](README.md#save-and-reopen-a-simulated-review). The demo directory uses owner-only permissions on Unix. Windows inherits permissions from local application data. ZeroCode does not audit Windows access rules. Use a trusted, private user profile. The demo database is for synthetic events only.
+The offline demo uses synthetic data. Only `demo --save` writes [demo event history](README.md#save-and-reopen-a-simulated-review). The [local workspace](README.md#reopen-a-local-workspace) stores user-entered text, profile metadata, checkout links and selections in a separate database. Use a private account. Keep secrets out of every field. ZeroCode checks Unix ownership and mode bits or Windows owners and access lists before opening state. These checks cannot prevent later path changes.
 
+The workspace has no live provider connection. Reopening an interrupted thread cannot launch a process. A recorded capability describes a past observation. An interrupted session requires the original project, thread, profile, provider, model, role and local session reference. No automatic retry is available. Resolve the turn with the provider before clearing the interruption or deleting its project.
 `show` reads history without dispatching a turn. A recorded transfer or review cannot authorize another action. The workflow validates ordering and revision identity. It cannot authenticate the origin of a decision.
 
 **Reporting** — Use GitHub's private “Report a vulnerability” option if enabled. If unavailable, request a private contact in an issue without disclosing vulnerability details. Include a minimal synthetic reproduction, revision, operating system and observed effect in the private report. Omit real code, transcripts, tokens and personal paths.
@@ -26,7 +27,7 @@ Protect source confidentiality, credentials, spending authority, terminal integr
 
 Keep a per-user state directory outside project trees and synced folders. Use user-only permissions or a restrictive Windows ACL. Keep visible conversations, drafts and patches in private project storage with clear retention and purge controls. Store only essential event metadata in the operational journal. A patch can contain secrets even if the original prompt is omitted. Exclude task text, patches and full paths from default diagnostics. Never collect login stores, raw wire logs or session tokens. Test with fake secrets in environment, stdout and stderr.
 
-Before persistent live use, implement an explicit purge operation and document retention. Preview what will disappear. Prevent removal during an active or uncertain dispatch. SQLite journals, provider histories and backups can retain data. Do not promise secure erasure. Never put customer code or authentication in CI.
+The project deletion screen previews the affected records. An unresolved interruption blocks deletion. Future live execution must also block deletion during active dispatch. SQLite journals, provider histories and backups can retain data. Do not promise secure erasure. Never put customer code or authentication in CI.
 
 ### What the host can enforce
 
